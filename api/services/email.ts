@@ -302,6 +302,27 @@ export async function notifyStaffGoogleConnected(
   }
 }
 
+/** Magic-link sign-in email — single-use, 15-minute expiry. */
+export function magicLinkEmail(args: {
+  verifyUrl: string;
+}): { subject: string; html: string } {
+  const html = shell(`
+    <h1 style="color:${NAVY};font-size:20px;font-weight:600;margin:0 0 16px;">Sign in to AI Search IQ</h1>
+    <p style="color:${INK};font-size:14px;line-height:1.7;margin:0 0 20px;">
+      Click the button below to sign in to your client portal. This link is single-use and expires in 15 minutes.
+    </p>
+    ${button(args.verifyUrl, "Sign in to AI Search IQ")}
+    <p style="color:${NAVY_2};opacity:0.6;font-size:12px;line-height:1.6;margin:24px 0 0;">
+      If you didn't request this sign-in link, you can safely ignore this email.<br>
+      Or paste this URL into your browser: <span style="color:${EDITORIAL};word-break:break-all;">${args.verifyUrl}</span>
+    </p>
+  `);
+  return {
+    subject: "Your AI Search IQ sign-in link",
+    html,
+  };
+}
+
 /**
  * Fired when a generated report lands in `in_review`: staff must preview and
  * approve it before the client is emailed (report review gate).

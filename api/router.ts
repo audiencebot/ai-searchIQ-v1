@@ -9,6 +9,7 @@ import { competitorsRouter } from "./competitors-router";
 import { connectRouter } from "./connect-router";
 import { dashboardRouter } from "./dashboard-router";
 import { hqRouter } from "./hq-router";
+import { magicAuthRouter } from "./magic-auth-router";
 import { monitoringRouter } from "./monitoring-router";
 import { reportRouter } from "./report-router";
 import { settingsRouter } from "./settings-router";
@@ -30,6 +31,7 @@ export const appRouter = createRouter({
   settings: settingsRouter,
   hq: hqRouter,
   connect: connectRouter,
+  magicAuth: magicAuthRouter,
 });
 
 export type AppRouter = typeof appRouter;

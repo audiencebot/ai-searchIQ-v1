@@ -21,6 +21,7 @@ import {
   onboardingChecklists,
   reports,
   emailLog,
+  loginTokens,
 } from "./schema";
 
 export const usersRelations = relations(users, ({ many }) => ({
@@ -47,6 +48,7 @@ export const tenantsRelations = relations(tenants, ({ many }) => ({
   onboardingChecklist: many(onboardingChecklists),
   reports: many(reports),
   emailLog: many(emailLog),
+  loginTokens: many(loginTokens),
 }));
 
 export const tenantMembersRelations = relations(tenantMembers, ({ one }) => ({
@@ -186,5 +188,12 @@ export const emailLogRelations = relations(emailLog, ({ one }) => ({
   report: one(reports, {
     fields: [emailLog.reportId],
     references: [reports.id],
+  }),
+}));
+
+export const loginTokensRelations = relations(loginTokens, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [loginTokens.tenantId],
+    references: [tenants.id],
   }),
 }));

@@ -5,6 +5,7 @@ import {
   bigint,
   smallint,
   varchar,
+  char,
   text,
   json,
   int,
@@ -793,3 +794,32 @@ export const emailLog = mysqlTable(
 
 export type EmailLogEntry = typeof emailLog.$inferSelect;
 export type InsertEmailLogEntry = typeof emailLog.$inferInsert;
+
+// ─── Magic-link sign-in tokens (single-use, 15-min expiry) ──────────────────
+// One row per magic-link request. tokenHash = sha256_hex(rawToken) so the
+// raw token is never stored. usedAt is set atomically before the session
+// cookie is issued to prevent race-condition reuse.
+export const loginTokens = mysqlTable(
+  "login_tokens",
+  {
+    id: serial("id").primaryKey(),
+    email: varchar("email", { length: 320 }).notNull(),
+    tokenHash: char("tokenHash", { length: 64 }).notNull(),
+    tenantId: bigint("tenantId", { mode: "number", unsigned: true }).references(
+      () => tenants.id,
+    ),
+    expiresAt: timestamp("expiresAt").notNull(),
+    usedAt: timestamp("usedAt"),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  (table) => ({
+    emailIdx: index("idx_login_tokens_email").on(table.email),
+    emailCreatedAtIdx: index("idx_login_tokens_email_createdAt").on(
+      table.email,
+      table.createdAt,
+    ),
+  }),
+);
+
+export type LoginToken = typeof loginTokens.$inferSelect;
+export type InsertLoginToken = typeof loginTokens.$inferInsert;

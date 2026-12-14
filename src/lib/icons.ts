@@ -91,6 +91,7 @@ export const icons = {
   userPlusRounded,
   pen2,
   letter,
+  mail: letter,
   likeLinear,
   dislikeLinear,
   plain2,

@@ -4,6 +4,8 @@ import RequireAuth from '@/components/RequireAuth';
 import PortalLayout from '@/components/portal/PortalLayout';
 import Home from '@/pages/Home';
 import Login from '@/pages/Login';
+import MagicLogin from '@/pages/MagicLogin';
+import MagicVerify from '@/pages/MagicVerify';
 import DevLogin from '@/pages/DevLogin';
 import Platform from '@/pages/Platform';
 import Pricing from '@/pages/Pricing';
@@ -36,7 +38,10 @@ export default function App() {
         <Route path="/platform" element={<Platform />} />
         <Route path="/pricing" element={<Pricing />} />
         <Route path="/sample-report" element={<SampleReport />} />
-        <Route path="/login" element={<Login />} />
+        <Route path="/login" element={<MagicLogin />} />
+        <Route path="/auth/verify" element={<MagicVerify />} />
+        {/* Legacy Kimi OAuth login — preserved but unlinked */}
+        <Route path="/kimi-login" element={<Login />} />
         {/* Local dev kit — env-gated dev login entry (see docs/LOCAL_DEV.md) */}
         <Route path="/dev-login" element={<DevLogin />} />
       </Route>
