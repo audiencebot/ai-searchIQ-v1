@@ -300,6 +300,7 @@ export const hqRouter = createRouter({
         absent: latestGaps.filter((r) => r.status === "absent").length,
         mentioned: latestGaps.filter((r) => r.status === "mentioned").length,
         noAio: latestGaps.filter((r) => r.status === "no_aio").length,
+        total: latestGaps.length,
         topCompetitors: Array.from(
           latestGaps
             .flatMap((r) => r.citedDomains)

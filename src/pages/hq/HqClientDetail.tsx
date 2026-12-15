@@ -167,7 +167,7 @@ export default function HqClientDetail() {
     return <ErrorBlock message={detail.error?.message} onRetry={() => detail.refetch()} />;
   }
 
-  const { tenant, contacts, checklist, invitePath, integrations, reports, emailLog } = detail.data;
+  const { tenant, contacts, checklist, invitePath, integrations, reports, emailLog, gapSummary } = detail.data;
   const googleRows = GOOGLE_SERVICES.map((svc) => {
     const row = integrations.find((i) => i.provider === svc.key);
     return { ...svc, connected: row?.status === 'connected', accountLabel: row?.accountLabel ?? null };
@@ -396,6 +396,41 @@ export default function HqClientDetail() {
               );
             })}
           </ol>
+        </Card>
+
+        {/* Citation gap summary (walkthrough ammunition) */}
+        <Card title="Citation gap summary">
+          {gapSummary && gapSummary.total > 0 ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-4 gap-2">
+                {[
+                  { label: 'Cited', value: gapSummary.cited, color: 'text-emerald-600' },
+                  { label: 'Mentioned', value: gapSummary.mentioned, color: 'text-amber-600' },
+                  { label: 'Absent', value: gapSummary.absent, color: 'text-ares-primaryDark' },
+                  { label: 'No AIO', value: gapSummary.noAio, color: 'text-ares-muted' },
+                ].map((chip) => (
+                  <div key={chip.label} className="rounded-ares border border-ares-border/60 bg-ares-pageBg px-2 py-2 text-center">
+                    <p className={cn('font-display-num text-[18px]', chip.color)}>{chip.value}</p>
+                    <p className="text-[9px] text-ares-muted">{chip.label}</p>
+                  </div>
+                ))}
+              </div>
+              {gapSummary.topCompetitors.length > 0 && (
+                <div>
+                  <p className="mb-1 text-[10px] text-ares-muted">Top competitors cited</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {gapSummary.topCompetitors.map((domain) => (
+                      <span key={domain} className="rounded-ares bg-ares-primary/[0.08] px-2 py-0.5 text-[10px] text-ares-primaryDark">
+                        {domain}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="text-[12px] font-light text-ares-muted">No gap checks yet.</p>
+          )}
         </Card>
       </div>
 
