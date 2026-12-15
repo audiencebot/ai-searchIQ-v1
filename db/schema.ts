@@ -823,3 +823,74 @@ export const loginTokens = mysqlTable(
 
 export type LoginToken = typeof loginTokens.$inferSelect;
 export type InsertLoginToken = typeof loginTokens.$inferInsert;
+
+// ─── Citation Gaps & Content Briefs ──────────────────────────────────────────
+// AI Overview gap detection: for each tracked prompt, did the client appear
+// in Google AI Overviews? Who was cited instead? Content briefs are AI-generated
+// recommendations for closing each gap.
+
+export const gapStatusValues = [
+  "cited",
+  "mentioned",
+  "absent",
+  "no_aio",
+] as const;
+
+export const citationGapChecks = mysqlTable(
+  "citation_gap_checks",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: bigint("tenantId", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => tenants.id),
+    promptId: bigint("promptId", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => prompts.id),
+    keyword: varchar("keyword", { length: 512 }).notNull(),
+    status: mysqlEnum("status", gapStatusValues).notNull(),
+    citedDomains: json("citedDomains")
+      .$type<{ domain: string; url: string; title: string }[]>()
+      .notNull(),
+    aioText: text("aioText"),
+    cost: float("cost"),
+    dataSource: mysqlEnum("dataSource", ["live", "cache"]).notNull(),
+    checkedAt: timestamp("checkedAt").notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  (table) => ({
+    tenantIdx: index("citation_gap_checks_tenant_idx").on(table.tenantId),
+    promptIdx: index("citation_gap_checks_prompt_idx").on(table.promptId),
+  }),
+);
+
+export type CitationGapCheck = typeof citationGapChecks.$inferSelect;
+export type InsertCitationGapCheck = typeof citationGapChecks.$inferInsert;
+
+export const briefStatusValues = ["generated", "saved_to_plan"] as const;
+
+export const contentBriefs = mysqlTable(
+  "content_briefs",
+  {
+    id: serial("id").primaryKey(),
+    tenantId: bigint("tenantId", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => tenants.id),
+    gapCheckId: bigint("gapCheckId", { mode: "number", unsigned: true })
+      .notNull()
+      .references(() => citationGapChecks.id),
+    competitorDomain: varchar("competitorDomain", { length: 255 }).notNull(),
+    keyword: varchar("keyword", { length: 512 }).notNull(),
+    markdown: text("markdown").notNull(),
+    status: mysqlEnum("status", briefStatusValues)
+      .notNull()
+      .default("generated"),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  (table) => ({
+    tenantIdx: index("content_briefs_tenant_idx").on(table.tenantId),
+    gapCheckIdx: index("content_briefs_gap_check_idx").on(table.gapCheckId),
+  }),
+);
+
+export type ContentBrief = typeof contentBriefs.$inferSelect;
+export type InsertContentBrief = typeof contentBriefs.$inferInsert;

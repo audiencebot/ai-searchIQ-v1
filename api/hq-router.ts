@@ -10,6 +10,7 @@ import {
   onboardingChecklists,
   reports,
   tenants,
+  citationGapChecks,
 } from "@db/schema";
 import type { ReportPayload } from "@db/schema";
 import { BUSINESS_CATEGORIES, PLAN_TIERS } from "@contracts/constants";
@@ -254,7 +255,7 @@ export const hqRouter = createRouter({
     .query(async ({ input }) => {
       const db = getDb();
       const tenant = await requireTenantRow(input.tenantId);
-      const [contacts, checklist, integrationRows, reportRows, emailRows] =
+      const [contacts, checklist, integrationRows, reportRows, emailRows, gapRows] =
         await Promise.all([
           db
             .select()
@@ -280,7 +281,39 @@ export const hqRouter = createRouter({
             .where(eq(emailLog.tenantId, input.tenantId))
             .orderBy(desc(emailLog.createdAt))
             .limit(50),
+          db
+            .select()
+            .from(citationGapChecks)
+            .where(eq(citationGapChecks.tenantId, input.tenantId))
+            .orderBy(desc(citationGapChecks.checkedAt))
+            .limit(100),
         ]);
+
+      // Latest gap check per prompt
+      const byPrompt = new Map<number, typeof gapRows[number]>();
+      for (const row of gapRows) {
+        if (!byPrompt.has(row.promptId)) byPrompt.set(row.promptId, row);
+      }
+      const latestGaps = Array.from(byPrompt.values());
+      const gapSummary = {
+        cited: latestGaps.filter((r) => r.status === "cited").length,
+        absent: latestGaps.filter((r) => r.status === "absent").length,
+        mentioned: latestGaps.filter((r) => r.status === "mentioned").length,
+        noAio: latestGaps.filter((r) => r.status === "no_aio").length,
+        topCompetitors: Array.from(
+          latestGaps
+            .flatMap((r) => r.citedDomains)
+            .reduce((map, ref) => {
+              map.set(ref.domain, (map.get(ref.domain) ?? 0) + 1);
+              return map;
+            }, new Map<string, number>())
+            .entries(),
+        )
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 3)
+          .map(([domain]) => domain),
+      };
+
       return {
         tenant,
         contacts,
@@ -297,6 +330,7 @@ export const hqRouter = createRouter({
         })),
         reports: reportRows,
         emailLog: emailRows,
+        gapSummary,
       };
     }),
 

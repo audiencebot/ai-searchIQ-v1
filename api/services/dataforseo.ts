@@ -141,6 +141,44 @@ const accountInfoResultSchema = z
   )
   .nullable();
 
+/** Defensive schema for AI Overview items — DataForSEO shape varies by date. */
+const aiOverviewResultSchema = z
+  .array(
+    z.object({
+      items: z
+        .array(
+          z
+            .object({
+              type: z.string(),
+              text: z.string().nullish(),
+              links: z
+                .array(
+                  z.object({
+                    title: z.string().nullish(),
+                    url: z.string().nullish(),
+                    domain: z.string().nullish(),
+                  }),
+                )
+                .nullish()
+                .transform((v) => v ?? []),
+              references: z
+                .array(
+                  z.object({
+                    title: z.string().nullish(),
+                    url: z.string().nullish(),
+                    domain: z.string().nullish(),
+                  }),
+                )
+                .nullish()
+                .transform((v) => v ?? []),
+            })
+            .passthrough(),
+        )
+        .default([]),
+    }),
+  )
+  .nullable();
+
 // ─── Normalized domain shapes ────────────────────────────────────────────────
 
 export interface SerpOrganicItem {
@@ -173,6 +211,17 @@ export interface AccountInfo {
   login: string;
   balance: number;
   total: number;
+}
+
+export interface AiOverviewReference {
+  domain: string;
+  url: string;
+  title: string;
+}
+
+export interface AiOverviewResult {
+  text: string | null;
+  references: AiOverviewReference[];
 }
 
 export type DataForSeoSource = "live" | "cache";
@@ -375,6 +424,49 @@ export async function getSerpOrganic(
         domain: (i.domain as string).replace(/^www\./, ""),
       }));
     return { data: items, cost };
+  });
+}
+
+/**
+ * POST /v3/serp/google/organic/live/advanced with load_ai_overview —
+ * extracts AI Overview text + cited references (domain, url, title).
+ */
+export async function getSerpAiOverview(
+  keyword: string,
+  locationCode = 2840,
+  languageCode = "en",
+  tenantId?: number,
+): Promise<CachedData<AiOverviewResult>> {
+  const params = { keyword, locationCode, languageCode, aiOverview: true };
+  return cached(tenantId, "serp/google/organic/live/advanced/aio", params, async () => {
+    const { result, cost } = await callApi("/v3/serp/google/organic/live/advanced", [
+      {
+        keyword,
+        location_code: locationCode,
+        language_code: languageCode,
+        load_ai_overview: true,
+      },
+    ]);
+    const parsed = aiOverviewResultSchema.parse(result);
+    const aioItem = (parsed?.[0]?.items ?? []).find((i) => i.type === "ai_overview");
+
+    // Defensive extraction: DataForSEO has used both `links` and `references`.
+    const rawLinks = aioItem?.links ?? aioItem?.references ?? [];
+    const references = rawLinks
+      .filter((l): l is typeof l & { url: string } => !!l.url)
+      .map((l) => ({
+        domain: (l.domain ?? new URL(l.url).hostname).replace(/^www\./, ""),
+        url: l.url,
+        title: l.title ?? "",
+      }));
+
+    return {
+      data: {
+        text: aioItem?.text ?? null,
+        references,
+      },
+      cost,
+    };
   });
 }
 

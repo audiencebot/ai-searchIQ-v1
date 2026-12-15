@@ -22,6 +22,8 @@ import {
   reports,
   emailLog,
   loginTokens,
+  citationGapChecks,
+  contentBriefs,
 } from "./schema";
 
 export const usersRelations = relations(users, ({ many }) => ({
@@ -49,6 +51,8 @@ export const tenantsRelations = relations(tenants, ({ many }) => ({
   reports: many(reports),
   emailLog: many(emailLog),
   loginTokens: many(loginTokens),
+  citationGapChecks: many(citationGapChecks),
+  contentBriefs: many(contentBriefs),
 }));
 
 export const tenantMembersRelations = relations(tenantMembers, ({ one }) => ({
@@ -195,5 +199,28 @@ export const loginTokensRelations = relations(loginTokens, ({ one }) => ({
   tenant: one(tenants, {
     fields: [loginTokens.tenantId],
     references: [tenants.id],
+  }),
+}));
+
+export const citationGapChecksRelations = relations(citationGapChecks, ({ one, many }) => ({
+  tenant: one(tenants, {
+    fields: [citationGapChecks.tenantId],
+    references: [tenants.id],
+  }),
+  prompt: one(prompts, {
+    fields: [citationGapChecks.promptId],
+    references: [prompts.id],
+  }),
+  briefs: many(contentBriefs),
+}));
+
+export const contentBriefsRelations = relations(contentBriefs, ({ one }) => ({
+  tenant: one(tenants, {
+    fields: [contentBriefs.tenantId],
+    references: [tenants.id],
+  }),
+  gapCheck: one(citationGapChecks, {
+    fields: [contentBriefs.gapCheckId],
+    references: [citationGapChecks.id],
   }),
 }));
