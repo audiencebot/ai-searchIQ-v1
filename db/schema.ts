@@ -894,3 +894,43 @@ export const contentBriefs = mysqlTable(
 
 export type ContentBrief = typeof contentBriefs.$inferSelect;
 export type InsertContentBrief = typeof contentBriefs.$inferInsert;
+
+
+// ─── Free AI Visibility Snapshot — public lead magnet ────────────────────────
+// PUBLIC (non-tenant-scoped) lead table: one row per /snapshot run. Email
+// stays NULL until the visitor passes the unlock gate. ipHash = sha256 hex
+// of the caller IP for rate limiting (raw IPs are never stored).
+export interface SnapshotQueryResult {
+  query: string;
+  aioPresent: boolean;
+  cited: boolean;
+  citedDomains: string[];
+}
+
+export const snapshotLeads = mysqlTable(
+  "snapshot_leads",
+  {
+    id: serial("id").primaryKey(),
+    email: varchar("email", { length: 320 }),
+    domain: varchar("domain", { length: 255 }).notNull(),
+    category: varchar("category", { length: 64 }).notNull(),
+    city: varchar("city", { length: 255 }),
+    // 0–100 when at least one query had an AI Overview; NULL when Google
+    // showed no AI Overviews for any of the run's queries.
+    score: int("score"),
+    resultsJson: json("resultsJson").$type<SnapshotQueryResult[]>().notNull(),
+    runCost: float("runCost"),
+    ipHash: varchar("ipHash", { length: 64 }).notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  (table) => ({
+    emailCreatedAtIdx: index("snapshot_leads_email_createdAt_idx").on(
+      table.email,
+      table.createdAt,
+    ),
+    createdAtIdx: index("snapshot_leads_createdAt_idx").on(table.createdAt),
+  }),
+);
+
+export type SnapshotLead = typeof snapshotLeads.$inferSelect;
+export type InsertSnapshotLead = typeof snapshotLeads.$inferInsert;

@@ -15,6 +15,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/admin/clients', label: 'Clients', icon: icons.usersGroupRounded },
   { to: '/admin/reports', label: 'Reports', icon: icons.documentText },
   { to: '/admin/costs', label: 'Costs', icon: icons.walletLinear },
+  { to: '/admin/leads', label: 'Leads', icon: icons.userPlusRounded },
   { to: '/admin/settings', label: 'Settings', icon: icons.settings },
 ];
 
@@ -23,6 +24,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/admin/clients': 'Clients',
   '/admin/reports': 'Reports & Email',
   '/admin/costs': 'Costs',
+  '/admin/leads': 'Snapshot Leads',
   '/admin/settings': 'HQ Settings',
 };
 

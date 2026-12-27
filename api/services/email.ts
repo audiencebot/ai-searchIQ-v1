@@ -324,6 +324,89 @@ export function magicLinkEmail(args: {
 }
 
 /**
+ * Free AI Visibility Snapshot — full results email (sent after the email
+ * gate on /snapshot). Includes every competitor Google cited plus the
+ * "Book your full Initial Audit ($399)" mailto CTA.
+ */
+export function snapshotResultsEmail(args: {
+  domain: string;
+  categoryLabel: string;
+  city: string | null;
+  score: number | null;
+  results: { query: string; aioPresent: boolean; cited: boolean }[];
+  competitors: { domain: string; citedIn: number }[];
+}): { subject: string; html: string } {
+  const auditHref = `mailto:hello@aisearchiq.net?subject=${encodeURIComponent(
+    `Initial Audit — ${args.domain}`,
+  )}`;
+  const escape = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+  const scoreBlock =
+    args.score === null
+      ? `<div style="background-color:${CLOUD};border:1px solid ${ICY};border-radius:2px;padding:16px 20px;margin:0 0 20px;">
+          <span style="color:${INK};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;">AI visibility score</span><br>
+          <span style="color:${NAVY};font-size:15px;font-weight:600;">No AI Overviews in your space yet</span><br>
+          <span style="color:${INK};font-size:13px;">First movers win — the businesses that get cited early keep the spot.</span>
+        </div>`
+      : `<div style="background-color:${CLOUD};border:1px solid ${ICY};border-radius:2px;padding:16px 20px;margin:0 0 20px;">
+          <span style="color:${INK};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;">AI visibility score</span><br>
+          <span style="color:${EDITORIAL};font-size:28px;font-weight:600;">${args.score}</span>
+          <span style="color:${INK};font-size:13px;">/100</span>
+        </div>`;
+
+  const queryRows = args.results
+    .map((r) => {
+      const verdict = !r.aioPresent
+        ? `<span style="color:${INK};opacity:0.55;">No AI answer</span>`
+        : r.cited
+          ? `<span style="color:#1B7F4B;font-weight:600;">You were cited</span>`
+          : `<span style="color:#B3261E;font-weight:600;">Not cited</span>`;
+      return `<tr>
+        <td style="padding:8px 12px;border-bottom:1px solid ${ICY};color:${INK};font-size:12px;">${escape(r.query)}</td>
+        <td style="padding:8px 12px;border-bottom:1px solid ${ICY};font-size:12px;white-space:nowrap;">${verdict}</td>
+      </tr>`;
+    })
+    .join("");
+
+  const competitorRows =
+    args.competitors.length === 0
+      ? `<p style="color:${INK};font-size:13px;line-height:1.7;margin:0 0 12px;">No competitor domains were cited in these AI answers.</p>`
+      : `<table style="width:100%;border-collapse:collapse;margin:0 0 20px;">
+          ${args.competitors
+            .map(
+              (c) => `<tr>
+                <td style="padding:8px 12px;border-bottom:1px solid ${ICY};color:${NAVY};font-size:12px;font-weight:600;">${escape(c.domain)}</td>
+                <td style="padding:8px 12px;border-bottom:1px solid ${ICY};color:${INK};font-size:12px;text-align:right;">cited in ${c.citedIn} of ${args.results.length} answers</td>
+              </tr>`,
+            )
+            .join("")}
+        </table>`;
+
+  const html = shell(`
+    <h1 style="color:${NAVY};font-size:20px;font-weight:600;margin:0 0 16px;">Your full AI Visibility Snapshot</h1>
+    <p style="color:${INK};font-size:14px;line-height:1.7;margin:0 0 20px;">
+      Here's everything Google's AI answers showed for
+      <strong>${escape(args.domain)}</strong> (${escape(args.categoryLabel)}${args.city ? ` · ${escape(args.city)}` : ""}).
+    </p>
+    ${scoreBlock}
+    <p style="color:${NAVY};font-size:13px;font-weight:600;margin:0 0 8px;">Query-by-query verdicts</p>
+    <table style="width:100%;border-collapse:collapse;margin:0 0 20px;">${queryRows}</table>
+    <p style="color:${NAVY};font-size:13px;font-weight:600;margin:0 0 8px;">Every competitor Google cited instead of you</p>
+    ${competitorRows}
+    <p style="color:${INK};font-size:14px;line-height:1.7;margin:0 0 12px;">
+      Want this fixed? The <strong>Initial Audit ($399)</strong> maps every AI answer in
+      your market, finds why competitors get cited, and hands you the plan to take their spot.
+    </p>
+    ${button(auditHref, "Book your full Initial Audit ($399)")}
+  `);
+  return {
+    subject: `Your AI Visibility Snapshot — ${args.domain}`,
+    html,
+  };
+}
+
+/**
  * Fired when a generated report lands in `in_review`: staff must preview and
  * approve it before the client is emailed (report review gate).
  */

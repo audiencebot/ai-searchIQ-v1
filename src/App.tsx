@@ -10,6 +10,7 @@ import DevLogin from '@/pages/DevLogin';
 import Platform from '@/pages/Platform';
 import Pricing from '@/pages/Pricing';
 import SampleReport from '@/pages/SampleReport';
+import Snapshot from '@/pages/Snapshot';
 import Dashboard from '@/pages/portal/Dashboard';
 import Monitoring from '@/pages/portal/Monitoring';
 import AiChannel from '@/pages/portal/AiChannel';
@@ -27,6 +28,7 @@ import HqClients from '@/pages/hq/HqClients';
 import HqClientDetail from '@/pages/hq/HqClientDetail';
 import HqReports from '@/pages/hq/HqReports';
 import HqCosts from '@/pages/hq/HqCosts';
+import HqLeads from '@/pages/hq/HqLeads';
 import HqSettings from '@/pages/hq/HqSettings';
 
 export default function App() {
@@ -38,6 +40,7 @@ export default function App() {
         <Route path="/platform" element={<Platform />} />
         <Route path="/pricing" element={<Pricing />} />
         <Route path="/sample-report" element={<SampleReport />} />
+        <Route path="/snapshot" element={<Snapshot />} />
         <Route path="/login" element={<MagicLogin />} />
         <Route path="/auth/verify" element={<MagicVerify />} />
         {/* Legacy Kimi OAuth login — preserved but unlinked */}
@@ -79,6 +82,7 @@ export default function App() {
         <Route path="clients/:tenantId" element={<HqClientDetail />} />
         <Route path="reports" element={<HqReports />} />
         <Route path="costs" element={<HqCosts />} />
+        <Route path="leads" element={<HqLeads />} />
         <Route path="settings" element={<HqSettings />} />
       </Route>
 

@@ -50,6 +50,7 @@ import pulse2 from '@iconify-icons/solar/pulse-2-linear';
 import cloudUpload from '@iconify-icons/solar/cloud-upload-linear';
 import serverLinear from '@iconify-icons/solar/database-linear';
 import walletLinear from '@iconify-icons/solar/wallet-linear';
+import lockLinear from '@iconify-icons/solar/lock-linear';
 
 export const icons = {
   radar2,
@@ -103,4 +104,5 @@ export const icons = {
   cloudUpload,
   serverLinear,
   walletLinear,
+  lock: lockLinear,
 } as const;

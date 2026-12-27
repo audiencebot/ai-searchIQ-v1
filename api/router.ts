@@ -13,6 +13,7 @@ import { magicAuthRouter } from "./magic-auth-router";
 import { monitoringRouter } from "./monitoring-router";
 import { reportRouter } from "./report-router";
 import { settingsRouter } from "./settings-router";
+import { snapshotRouter } from "./snapshot-router";
 import { createRouter, publicQuery } from "./middleware";
 
 export const appRouter = createRouter({
@@ -32,6 +33,7 @@ export const appRouter = createRouter({
   hq: hqRouter,
   connect: connectRouter,
   magicAuth: magicAuthRouter,
+  snapshot: snapshotRouter,
 });
 
 export type AppRouter = typeof appRouter;

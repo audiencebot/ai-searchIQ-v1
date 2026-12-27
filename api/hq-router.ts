@@ -11,6 +11,7 @@ import {
   reports,
   tenants,
   citationGapChecks,
+  snapshotLeads,
 } from "@db/schema";
 import type { ReportPayload } from "@db/schema";
 import { BUSINESS_CATEGORIES, PLAN_TIERS } from "@contracts/constants";
@@ -1061,4 +1062,49 @@ export const hqRouter = createRouter({
     configured: isEmailConfigured(),
     from: emailFrom(),
   })),
+
+  /**
+   * Snapshot leads (/admin/leads) — public lead-magnet captures from the
+   * free AI Visibility Snapshot, newest first, plus a summary strip.
+   */
+  snapshotLeads: hqProcedure.query(async () => {
+    const db = getDb();
+    const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+
+    const [rows, totalRows, weekRows, scoreRows] = await Promise.all([
+      db
+        .select({
+          id: snapshotLeads.id,
+          email: snapshotLeads.email,
+          domain: snapshotLeads.domain,
+          category: snapshotLeads.category,
+          city: snapshotLeads.city,
+          score: snapshotLeads.score,
+          runCost: snapshotLeads.runCost,
+          createdAt: snapshotLeads.createdAt,
+        })
+        .from(snapshotLeads)
+        .orderBy(desc(snapshotLeads.createdAt))
+        .limit(200),
+      db.select({ value: count() }).from(snapshotLeads),
+      db
+        .select({ value: count() })
+        .from(snapshotLeads)
+        .where(gte(snapshotLeads.createdAt, weekAgo)),
+      db
+        .select({ value: sql<number | null>`AVG(score)` })
+        .from(snapshotLeads)
+        .where(sql`${snapshotLeads.score} IS NOT NULL`),
+    ]);
+
+    return {
+      rows,
+      summary: {
+        total: totalRows[0]?.value ?? 0,
+        thisWeek: weekRows[0]?.value ?? 0,
+        avgScore:
+          scoreRows[0]?.value == null ? null : Math.round(Number(scoreRows[0].value)),
+      },
+    };
+  }),
 });
