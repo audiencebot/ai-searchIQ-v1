@@ -26,8 +26,8 @@ export const AI_CRAWLER_BOTS = [
   "CCBot",
 ] as const;
 
-export type RobotsTxtStatus = "blocked" | "allowed" | "no_robots_txt" | "unknown";
-export type StructuredDataStatus = "local_schema" | "other_schema" | "no_schema" | "unknown";
+export type RobotsTxtStatus = "blocked" | "allowed" | "no_robots_txt" | "protected" | "unknown";
+export type StructuredDataStatus = "local_schema" | "other_schema" | "no_schema" | "protected" | "unknown";
 export type LlmsTxtStatus = "present" | "missing" | "unknown";
 
 export interface AiReadiness {
@@ -253,6 +253,16 @@ async function checkRobotsTxt(
   if (res.status === 404) {
     return { status: "no_robots_txt", blockedBots: [], note: "no robots.txt — crawlers default to allowed" };
   }
+  // 401/403 = WAF/bot defense answered instead of the site (verified live on
+  // crosscountry-consulting.com 2026-12-27). Distinct status — the defense
+  // layer itself is the finding worth educating about.
+  if (res.status === 401 || res.status === 403) {
+    return {
+      status: "protected",
+      blockedBots: [],
+      note: `bot defense blocked our read (HTTP ${res.status}) — the same layer may block AI crawlers; worth verifying with your web team`,
+    };
+  }
   if (res.kind === "http_error") {
     return { status: "unknown", blockedBots: [], note: `robots.txt returned HTTP ${res.status}` };
   }
@@ -339,6 +349,13 @@ async function checkStructuredData(
 ): Promise<AiReadiness["structuredData"]> {
   const res = await fetchFromDomain(domain, "/", fetchImpl);
   if (res.kind !== "ok") {
+    if (res.status === 401 || res.status === 403) {
+      return {
+        status: "protected",
+        schemaTypes: [],
+        note: `bot defense blocked our read of the homepage (HTTP ${res.status}) — couldn't check structured data; the same layer may block AI crawlers`,
+      };
+    }
     return { status: "unknown", schemaTypes: [], note: "homepage could not be fetched" };
   }
   const types = extractJsonLdTypes(res.text);

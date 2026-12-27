@@ -308,6 +308,48 @@ async function testRunComposition() {
 
 // ─── main ───────────────────────────────────────────────────────────────────
 
+// ─── (h) bot defense (401/403) → "protected" status ─────────────────────────
+
+async function testProtected() {
+  const r403 = await checkAiReadiness(DOMAIN, {
+    fetchImpl: mockFetch(
+      routesFor({
+        [`https://${DOMAIN}/robots.txt`]: { status: 403, body: "Forbidden" },
+        [`https://www.${DOMAIN}/robots.txt`]: { status: 403, body: "Forbidden" },
+        [`https://${DOMAIN}/`]: { status: 403, body: "Forbidden" },
+        [`https://www.${DOMAIN}/`]: { status: 403, body: "Forbidden" },
+      }),
+    ),
+  });
+  assert(r403.robotsTxt.status === "protected", `robots 403 → protected (got ${r403.robotsTxt.status})`);
+  assert(r403.robotsTxt.note.includes("bot defense"), "robots note names bot defense");
+  assert(
+    r403.structuredData.status === "protected",
+    `homepage 403 → protected (got ${r403.structuredData.status})`,
+  );
+  assert(r403.structuredData.note.includes("bot defense"), "schema note names bot defense");
+
+  const r401 = await checkAiReadiness(DOMAIN, {
+    fetchImpl: mockFetch(
+      routesFor({
+        [`https://${DOMAIN}/robots.txt`]: { status: 401, body: "Unauthorized" },
+        [`https://www.${DOMAIN}/robots.txt`]: { status: 401, body: "Unauthorized" },
+      }),
+    ),
+  });
+  assert(r401.robotsTxt.status === "protected", `robots 401 → protected (got ${r401.robotsTxt.status})`);
+
+  const r500 = await checkAiReadiness(DOMAIN, {
+    fetchImpl: mockFetch(
+      routesFor({
+        [`https://${DOMAIN}/robots.txt`]: { status: 500, body: "err" },
+        [`https://www.${DOMAIN}/robots.txt`]: { status: 500, body: "err" },
+      }),
+    ),
+  });
+  assert(r500.robotsTxt.status === "unknown", `robots 500 stays unknown (got ${r500.robotsTxt.status})`);
+}
+
 async function main() {
   console.log("=== Smoke: AI Readiness checks (fully mocked) ===");
   await testRobots();
@@ -316,6 +358,7 @@ async function main() {
   await testFailurePaths();
   await testFallbackAndRedirects();
   await testRunComposition();
+  await testProtected();
   if (failures > 0) {
     console.error(`\n=== ${failures} assertion(s) FAILED ===`);
     process.exit(1);

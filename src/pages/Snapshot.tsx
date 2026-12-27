@@ -16,12 +16,12 @@ type Phase = 'form' | 'running' | 'results';
 
 interface AiReadiness {
   robotsTxt: {
-    status: 'blocked' | 'allowed' | 'no_robots_txt' | 'unknown';
+    status: 'blocked' | 'allowed' | 'no_robots_txt' | 'protected' | 'unknown';
     blockedBots: string[];
     note: string;
   };
   structuredData: {
-    status: 'local_schema' | 'other_schema' | 'no_schema' | 'unknown';
+    status: 'local_schema' | 'other_schema' | 'no_schema' | 'protected' | 'unknown';
     schemaTypes: string[];
     note: string;
   };
@@ -417,6 +417,13 @@ function ReadinessStrip({ readiness }: { readiness: AiReadiness }) {
       statusLabel: 'Allowed',
       line: 'No robots.txt — AI crawlers default to allowed',
     });
+  } else if (readiness.robotsTxt.status === 'protected') {
+    chips.push({
+      label: 'robots.txt',
+      tone: 'warn',
+      statusLabel: 'Protected',
+      line: 'Bot defense blocks automated readers — your security layer may block AI crawlers too. Worth verifying.',
+    });
   } else {
     chips.push({
       label: 'robots.txt',
@@ -452,6 +459,13 @@ function ReadinessStrip({ readiness }: { readiness: AiReadiness }) {
       tone: 'fail',
       statusLabel: 'Missing',
       line: 'No structured business data found on your homepage',
+    });
+  } else if (readiness.structuredData.status === 'protected') {
+    chips.push({
+      label: 'Structured data',
+      tone: 'warn',
+      statusLabel: 'Protected',
+      line: "Bot defense blocked our read — couldn't check structured data. The same layer may block AI crawlers.",
     });
   } else {
     chips.push({

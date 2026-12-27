@@ -353,6 +353,12 @@ function readinessEmailRows(
     rows.push({ label: "robots.txt", color: GREEN, line: "AI crawlers can read your site" });
   } else if (r.robotsTxt.status === "no_robots_txt") {
     rows.push({ label: "robots.txt", color: GREEN, line: "No robots.txt — AI crawlers default to allowed" });
+  } else if (r.robotsTxt.status === "protected") {
+    rows.push({
+      label: "robots.txt",
+      color: AMBER,
+      line: "Bot defense detected — your security layer blocks automated readers. It may also block AI crawlers, which means they can't cite what they can't see. Worth verifying with your web team.",
+    });
   } else {
     rows.push({ label: "robots.txt", color: GRAY, line: "We couldn't check your robots.txt" });
   }
@@ -376,6 +382,12 @@ function readinessEmailRows(
       label: "Structured data",
       color: RED,
       line: "No structured business data found on your homepage",
+    });
+  } else if (r.structuredData.status === "protected") {
+    rows.push({
+      label: "Structured data",
+      color: AMBER,
+      line: "Bot defense blocked our read of your homepage — couldn't check structured data. The same defense may block AI crawlers.",
     });
   } else {
     rows.push({ label: "Structured data", color: GRAY, line: "We couldn't check your homepage structured data" });
