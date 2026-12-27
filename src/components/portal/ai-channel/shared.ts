@@ -6,6 +6,7 @@ export type Timeseries = RouterOutputs['analytics']['aiChannelTimeseries'];
 export type TopPages = RouterOutputs['analytics']['aiChannelTopPages'];
 export type Visits = RouterOutputs['analytics']['aiChannelVisits'];
 export type IngestConnection = RouterOutputs['analytics']['ingestConnection'];
+export type GscAiSurfaces = RouterOutputs['analytics']['gscAiSurfaces'];
 
 export type BotClass = 'training_crawl' | 'citation_fetch' | 'referral_visit';
 

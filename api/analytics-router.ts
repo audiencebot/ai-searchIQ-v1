@@ -1,9 +1,19 @@
-import { and, count, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, gte, lt, sql } from "drizzle-orm";
 import { z } from "zod";
-import { crawlerVisits } from "@db/schema";
+import { crawlerVisits, integrationCache, integrations } from "@db/schema";
 import type { BotClass } from "@db/schema";
 import { createRouter, authedQuery } from "./middleware";
 import { getDb } from "./queries/connection";
+import { hashParams } from "./services/dataforseo";
+import {
+  GSC_GENERATIVE_AI_SINCE,
+  GoogleApiError,
+  GoogleNotConnectedError,
+  clampGenerativeAiStartDate,
+  getGoogleTokenContext,
+  gscGenerativeAiQuery,
+  gscQuery,
+} from "./services/google";
 import { requireTenant } from "./tenant";
 
 /**
@@ -53,6 +63,107 @@ async function totalsByClass(
 function trendPct(cur: number, prev: number): number | null {
   if (prev === 0) return null;
   return Math.round(((cur - prev) / prev) * 1000) / 10;
+}
+
+// ─── GSC generativeAi (AI Overviews & AI Mode) ──────────────────────────────
+
+const GSC_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+
+interface AiSurfaceBreakdownRow {
+  clicks: number;
+  impressions: number;
+  ctr: number;
+}
+
+interface GscAiSurfacesPayload {
+  available: boolean;
+  /** Present when available=false (not_connected / disconnected / inaccessible). */
+  reason?: string;
+  since: string;
+  days: number;
+  startDate: string;
+  endDate: string;
+  trend: ({ date: string } & AiSurfaceBreakdownRow)[];
+  topPages: ({ page: string } & AiSurfaceBreakdownRow)[];
+  byCountry: ({ country: string } & AiSurfaceBreakdownRow)[];
+  byDevice: ({ device: string } & AiSurfaceBreakdownRow)[];
+  totals: AiSurfaceBreakdownRow;
+  /** Overall-scope totals for the same period (AI share denominator). */
+  overall: { clicks: number; impressions: number };
+}
+
+function emptyGscAiSurfaces(
+  days: number,
+  startDate: string,
+  endDate: string,
+): GscAiSurfacesPayload {
+  return {
+    available: true,
+    since: GSC_GENERATIVE_AI_SINCE,
+    days,
+    startDate,
+    endDate,
+    trend: [],
+    topPages: [],
+    byCountry: [],
+    byDevice: [],
+    totals: { clicks: 0, impressions: 0, ctr: 0 },
+    overall: { clicks: 0, impressions: 0 },
+  };
+}
+
+/** integration_cache read (provider 'gsc', 24h TTL) — mirrors the pagespeed/dataforseo pattern. */
+async function readGscAiCache(
+  tenantId: number,
+  paramsHashValue: string,
+): Promise<GscAiSurfacesPayload | null> {
+  try {
+    const row = await getDb().query.integrationCache.findFirst({
+      where: and(
+        eq(integrationCache.tenantId, tenantId),
+        eq(integrationCache.provider, "gsc"),
+        eq(integrationCache.endpoint, "gscAiSurfaces"),
+        eq(integrationCache.paramsHash, paramsHashValue),
+        gt(integrationCache.expiresAt, new Date()),
+      ),
+    });
+    if (!row) return null;
+    return (row.payload as { data?: GscAiSurfacesPayload }).data ?? null;
+  } catch {
+    return null; // cache unavailable — fall through to a live call
+  }
+}
+
+async function writeGscAiCache(
+  tenantId: number,
+  paramsHashValue: string,
+  data: GscAiSurfacesPayload,
+): Promise<void> {
+  try {
+    const now = new Date();
+    // Google APIs are free — record cost 0 to keep the neighbor meta convention.
+    const payload = { data, meta: { cost: 0, fetchedAt: now.toISOString() } };
+    await getDb()
+      .insert(integrationCache)
+      .values({
+        tenantId,
+        provider: "gsc",
+        endpoint: "gscAiSurfaces",
+        paramsHash: paramsHashValue,
+        payload,
+        fetchedAt: now,
+        expiresAt: new Date(now.getTime() + GSC_CACHE_TTL_MS),
+      })
+      .onDuplicateKeyUpdate({
+        set: {
+          payload,
+          fetchedAt: now,
+          expiresAt: new Date(now.getTime() + GSC_CACHE_TTL_MS),
+        },
+      });
+  } catch {
+    // Non-fatal: the live result is still returned, just not cached.
+  }
 }
 
 export const analyticsRouter = createRouter({
@@ -250,4 +361,139 @@ export const analyticsRouter = createRouter({
       maskedToken: token ? `••••${token.slice(-4)}` : null,
     };
   }),
+
+  /**
+   * AI Overviews & AI Mode (Search Console generativeAi scope): AI-surface
+   * clicks/impressions by date, page, country, and device, plus an
+   * overall-scope total so the panel can show AI share. Google exposes this
+   * from 2026-05-18 onward and never by query. Results are cached in
+   * integration_cache (provider 'gsc', 24h TTL, cost 0).
+   *
+   * available=false means the tenant has no usable GSC connection (or the
+   * property is no longer accessible) — the panel shows a connect prompt.
+   * Empty generativeAi arrays mean no AI-surface impressions in the period —
+   * the panel shows a friendly empty state, not an error.
+   */
+  gscAiSurfaces: authedQuery
+    .input(z.object({ days: daysInput }).optional())
+    .query(async ({ ctx, input }): Promise<GscAiSurfacesPayload> => {
+      const { tenantId } = await requireTenant(ctx.user.id);
+      const days = input?.days ?? 30;
+
+      const endDate = new Date().toISOString().slice(0, 10);
+      const requestedStart = new Date(Date.now() - (days - 1) * DAYS)
+        .toISOString()
+        .slice(0, 10);
+      const startDate = clampGenerativeAiStartDate(requestedStart);
+
+      // Whole range predates the generativeAi history floor → no data possible.
+      if (startDate > endDate) return emptyGscAiSurfaces(days, startDate, endDate);
+
+      const unavailable = (reason: string): GscAiSurfacesPayload => ({
+        ...emptyGscAiSurfaces(days, startDate, endDate),
+        available: false,
+        reason,
+      });
+
+      // Resolve the tenant's connected GSC property (stored as the OAuth
+      // connection's externalAccountId by Settings → Integrations).
+      const gscRow = await getDb().query.integrations.findFirst({
+        where: and(
+          eq(integrations.tenantId, tenantId),
+          eq(integrations.provider, "gsc"),
+        ),
+      });
+      const siteUrl = gscRow?.externalAccountId ?? null;
+      if (!gscRow || gscRow.status !== "connected" || !siteUrl) {
+        return unavailable(
+          !gscRow || gscRow.status !== "connected"
+            ? "Google Search Console is not connected."
+            : "No Search Console property selected — pick one in Settings → Integrations.",
+        );
+      }
+
+      const paramsHashValue = hashParams({ siteUrl, startDate, endDate });
+      const cached = await readGscAiCache(tenantId, paramsHashValue);
+      if (cached) return cached;
+
+      let token;
+      try {
+        token = await getGoogleTokenContext(tenantId, "gsc");
+      } catch (err) {
+        if (err instanceof GoogleNotConnectedError) return unavailable(err.message);
+        throw err;
+      }
+
+      let payload: GscAiSurfacesPayload;
+      try {
+        const [trendRows, pageRows, countryRows, deviceRows, overallRows] =
+          await Promise.all([
+            gscGenerativeAiQuery(token, siteUrl, startDate, endDate, ["date"]),
+            gscGenerativeAiQuery(token, siteUrl, startDate, endDate, ["page"], 25),
+            gscGenerativeAiQuery(token, siteUrl, startDate, endDate, ["country"]),
+            gscGenerativeAiQuery(token, siteUrl, startDate, endDate, ["device"]),
+            // Overall scope (scope omitted) for AI-share-of-total.
+            gscQuery(token, siteUrl, startDate, endDate, []),
+          ]);
+
+        const totals = trendRows.reduce(
+          (acc, r) => ({
+            clicks: acc.clicks + r.clicks,
+            impressions: acc.impressions + r.impressions,
+          }),
+          { clicks: 0, impressions: 0 },
+        );
+        payload = {
+          ...emptyGscAiSurfaces(days, startDate, endDate),
+          trend: trendRows.map((r) => ({
+            date: r.keys[0] ?? "",
+            clicks: r.clicks,
+            impressions: r.impressions,
+            ctr: r.ctr,
+          })),
+          topPages: pageRows.map((r) => ({
+            page: r.keys[0] ?? "",
+            clicks: r.clicks,
+            impressions: r.impressions,
+            ctr: r.ctr,
+          })),
+          byCountry: countryRows.map((r) => ({
+            country: r.keys[0] ?? "",
+            clicks: r.clicks,
+            impressions: r.impressions,
+            ctr: r.ctr,
+          })),
+          byDevice: deviceRows.map((r) => ({
+            device: r.keys[0] ?? "",
+            clicks: r.clicks,
+            impressions: r.impressions,
+            ctr: r.ctr,
+          })),
+          totals: {
+            ...totals,
+            ctr: totals.impressions > 0 ? totals.clicks / totals.impressions : 0,
+          },
+          overall: {
+            clicks: overallRows.reduce((s, r) => s + r.clicks, 0),
+            impressions: overallRows.reduce((s, r) => s + r.impressions, 0),
+          },
+        };
+      } catch (err) {
+        // Property disconnected / no longer accessible (400/403) — degrade to
+        // a connect prompt rather than a 500.
+        if (err instanceof GoogleNotConnectedError) return unavailable(err.message);
+        if (
+          err instanceof GoogleApiError &&
+          (err.statusCode === 400 || err.statusCode === 403)
+        ) {
+          return unavailable(
+            "The connected Search Console property is no longer accessible — reconnect it in Settings → Integrations.",
+          );
+        }
+        throw err;
+      }
+
+      await writeGscAiCache(tenantId, paramsHashValue, payload);
+      return payload;
+    }),
 });

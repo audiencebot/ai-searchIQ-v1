@@ -7,6 +7,7 @@ import { ChannelChart } from '@/components/portal/ai-channel/ChannelChart';
 import { TopBots, TopPages } from '@/components/portal/ai-channel/TopPanels';
 import { VisitsTable } from '@/components/portal/ai-channel/VisitsTable';
 import { EmptyState } from '@/components/portal/ai-channel/EmptyState';
+import { GscAiPanel } from '@/components/portal/ai-channel/GscAiPanel';
 import type { BotClass } from '@/components/portal/ai-channel/shared';
 
 const DAY_OPTIONS = [
@@ -105,6 +106,10 @@ export default function AiChannel() {
           </div>
         </>
       )}
+
+      <div className="border-t border-ares-border pt-6">
+        <GscAiPanel days={days} />
+      </div>
     </div>
   );
 }

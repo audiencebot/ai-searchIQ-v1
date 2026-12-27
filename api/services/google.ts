@@ -577,6 +577,88 @@ export async function gscQuery(
   }));
 }
 
+// ─── GSC generativeAi scope (AI Overviews & AI Mode, announced 2026-12-09) ───
+
+/** generativeAi history starts here — earlier startDates are clamped up. */
+export const GSC_GENERATIVE_AI_SINCE = "2026-05-18";
+
+/**
+ * Dimensions the generativeAi scope supports. `query` and `searchAppearance`
+ * return HTTP 400 from Google — never send them.
+ */
+export const GSC_GENERATIVE_AI_DIMENSIONS = ["date", "page", "country", "device"] as const;
+
+const gscGenerativeAiResponseSchema = z.object({
+  rows: z
+    .array(
+      z.object({
+        keys: z.array(z.string()).default([]),
+        clicks: z.number().default(0),
+        impressions: z.number().default(0),
+        ctr: z.number().default(0),
+        // No `position` for this scope — deliberately not parsed.
+      }),
+    )
+    .default([]),
+});
+
+export interface GscGenerativeAiRow {
+  keys: string[];
+  clicks: number;
+  impressions: number;
+  ctr: number;
+}
+
+/** Clamp a requested startDate to the generativeAi history floor. */
+export function clampGenerativeAiStartDate(startDate: string): string {
+  return startDate < GSC_GENERATIVE_AI_SINCE ? GSC_GENERATIVE_AI_SINCE : startDate;
+}
+
+/**
+ * POST searchanalytics.query with scope:"generativeAi" — AI Overviews & AI
+ * Mode clicks/impressions. Same endpoint/auth as gscQuery (webmasters.readonly
+ * suffices); rows never carry `position`. An empty rows array means the
+ * property had no AI-surface impressions in the period — not an error.
+ * Throws GoogleApiError when dimensions fall outside the allowlist.
+ */
+export async function gscGenerativeAiQuery(
+  token: GoogleTokenContext,
+  siteUrl: string,
+  startDate: string,
+  endDate: string,
+  dimensions: string[],
+  rowLimit?: number,
+): Promise<GscGenerativeAiRow[]> {
+  const invalid = dimensions.filter(
+    (d) => !(GSC_GENERATIVE_AI_DIMENSIONS as readonly string[]).includes(d),
+  );
+  if (invalid.length > 0) {
+    throw new GoogleApiError(
+      `generativeAi scope does not support dimension(s): ${invalid.join(", ")} ` +
+        `(allowed: ${GSC_GENERATIVE_AI_DIMENSIONS.join(", ")})`,
+      400,
+    );
+  }
+  const url = `https://www.googleapis.com/webmasters/v3/sites/${encodeURIComponent(siteUrl)}/searchanalytics/query`;
+  const raw = await googleApiFetch(token, url, {
+    method: "POST",
+    body: JSON.stringify({
+      startDate: clampGenerativeAiStartDate(startDate),
+      endDate,
+      type: "web",
+      scope: "generativeAi",
+      dimensions,
+      ...(rowLimit !== undefined ? { rowLimit } : {}),
+    }),
+  });
+  return gscGenerativeAiResponseSchema.parse(raw).rows.map((r) => ({
+    keys: r.keys,
+    clicks: r.clicks,
+    impressions: r.impressions,
+    ctr: r.ctr,
+  }));
+}
+
 /** POST analyticsdata v1beta runReport — dimension/metric matrix. */
 export async function ga4RunReport(
   token: GoogleTokenContext,
