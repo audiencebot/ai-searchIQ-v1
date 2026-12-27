@@ -375,7 +375,9 @@ async function checkStructuredData(
 
 // ─── Check 3: llms.txt ──────────────────────────────────────────────────────
 
-const LLMS_NOTE = "an emerging convention, not a proven visibility factor";
+// Option-A framing (2026-12-27): opportunity + attached solution, never
+// "unproven" — see Snapshot/email copy. We create one in every Initial Audit.
+const LLMS_NOTE = "an easy early win few businesses have — we create one as part of every Initial Audit";
 
 async function checkLlmsTxt(
   domain: string,

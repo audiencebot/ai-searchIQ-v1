@@ -214,7 +214,7 @@ async function testDbRoundTrip() {
       readinessJson: {
         robotsTxt: { status: "allowed", blockedBots: [], note: "AI crawlers can read your site" },
         structuredData: { status: "local_schema", schemaTypes: ["Dentist"], note: "Dentist schema declares the business type" },
-        llmsTxt: { status: "missing", note: "no llms.txt — an emerging convention, not a proven visibility factor" },
+        llmsTxt: { status: "missing", note: "no llms.txt — an easy early win few businesses have — we create one as part of every Initial Audit" },
         checkedAt: new Date().toISOString(),
       },
       runCost: 0.01,
@@ -227,7 +227,7 @@ async function testDbRoundTrip() {
   assert(row?.score === 40, "score persisted");
   assert(row?.resultsJson[0]?.citedDomains[0] === "a.com", "resultsJson round-trips");
   assert(row?.readinessJson?.robotsTxt.status === "allowed", "readinessJson round-trips (new column)");
-  assert(row?.readinessJson?.llmsTxt.note.includes("emerging convention"), "readiness llms.txt note intact");
+  assert(row?.readinessJson?.llmsTxt.note.includes("easy early win"), "readiness llms.txt note intact");
 
   // Unlock path: email update
   await db

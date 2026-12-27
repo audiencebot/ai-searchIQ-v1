@@ -212,16 +212,17 @@ async function testLlmsTxt() {
   const rPresent = await checkAiReadiness(DOMAIN, { fetchImpl: mockFetch(routesFor({})) });
   assert(rPresent.llmsTxt.status === "present", `present (got ${rPresent.llmsTxt.status})`);
   assert(
-    rPresent.llmsTxt.note.includes("emerging convention"),
-    "honest framing in present note",
+    rPresent.llmsTxt.note.includes("easy early win"),
+    "option-A framing in present note",
   );
   const rMissing = await checkAiReadiness(DOMAIN, {
     fetchImpl: mockFetch(routesFor({ [`https://${DOMAIN}/llms.txt`]: { status: 404, body: "" } })),
   });
   assert(rMissing.llmsTxt.status === "missing", `missing (got ${rMissing.llmsTxt.status})`);
   assert(
-    rMissing.llmsTxt.note.includes("emerging convention, not a proven visibility factor"),
-    "honest framing in missing note",
+    rMissing.llmsTxt.note.includes("easy early win") &&
+      rMissing.llmsTxt.note.includes("Initial Audit"),
+    "option-A framing in missing note",
   );
   const rShort = await checkAiReadiness(DOMAIN, {
     fetchImpl: mockFetch(routesFor({ [`https://${DOMAIN}/llms.txt`]: { status: 200, body: "too short" } })),

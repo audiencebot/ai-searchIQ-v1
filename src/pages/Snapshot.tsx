@@ -489,14 +489,14 @@ function ReadinessStrip({ readiness }: { readiness: AiReadiness }) {
       label: 'llms.txt',
       tone: 'unknown',
       statusLabel: 'Missing',
-      line: 'No llms.txt — an emerging convention, not a proven visibility factor',
+      line: 'No llms.txt yet — a simple file that introduces your business to AI assistants. Few businesses have one, which makes it an easy early win. We create one as part of every Initial Audit.',
     });
   } else {
     chips.push({
       label: 'llms.txt',
       tone: 'unknown',
       statusLabel: 'Unknown',
-      line: "We couldn't check llms.txt — an emerging convention, not a proven visibility factor",
+      line: "We couldn't check llms.txt — if it's missing, it's an easy early win. We create one as part of every Initial Audit.",
     });
   }
 
