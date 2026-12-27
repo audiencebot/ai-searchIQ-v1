@@ -142,8 +142,9 @@ export function scoreSnapshot(results: SnapshotQueryResult[]): number | null {
 }
 
 /** Google-owned domains are not competitors — local AIOs cite Google's own
- * properties (Maps/GBP). Excluded from the competitor reveal (2026-12-27). */
-const GOOGLE_OWNED = /(^|\.)google\.com$/;
+ * properties (Maps/GBP). Excluded from the competitor reveal (2026-12-27).
+ * Exported for the Initial Audit competitor leaderboard (same rule). */
+export const GOOGLE_OWNED = /(^|\.)google\.com$/;
 
 /** Most frequently cited domain across queries, excluding the visitor. */
 export function pickTopCompetitor(

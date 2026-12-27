@@ -32,6 +32,7 @@ import {
   buildLlmsTxtDeliverable,
   domainFromWebsiteUrl,
 } from "./services/llmstxt";
+import { assembleInitialAudit } from "./services/audit-report";
 
 /**
  * HQ admin router (client-management-plan.md §6) — staff-only procedures for
@@ -81,9 +82,14 @@ function requestOrigin(req: Request): string {
 /**
  * Assemble the report payload: latest completed scan score + integration
  * coverage, plus — for `initial_audit` only — the llms.txt deliverable
- * (generated file + current status on the client domain). Monthly reports
- * are unchanged. Exported for smokes (no DB access here — the caller passes
- * the rows it already fetched).
+ * (generated file + current status on the client domain) AND the complete
+ * branded audit document (api/services/audit-report.ts). Monthly reports
+ * are unchanged. Exported for smokes.
+ *
+ * The full assembly needs the DB (prompts, gap checks, integrations), so it
+ * only runs when the tenant row carries a real id — fixture tenants in
+ * DB-less smokes still get the llms.txt-only payload. Assembly failures are
+ * logged and degrade to the llms.txt-only payload (never block a report).
  */
 export async function buildReportPayload(args: {
   type: z.infer<typeof reportTypeSchema>;
@@ -101,6 +107,21 @@ export async function buildReportPayload(args: {
   };
   if (args.type === "initial_audit") {
     payload.llmsTxt = await buildLlmsTxtDeliverable(args.tenant);
+    if (typeof args.tenant.id === "number" && args.tenant.id > 0) {
+      try {
+        payload.audit = await assembleInitialAudit(args.tenant.id, {
+          preloaded: {
+            tenant: args.tenant,
+            latestScan: args.latestScan ?? null,
+            llmsTxt: payload.llmsTxt,
+          },
+        });
+        // Single source of truth: the assembly's llms.txt section.
+        payload.llmsTxt = payload.audit.llmsTxt;
+      } catch (err) {
+        console.error("[hq] initial-audit assembly failed — llms.txt-only payload:", err);
+      }
+    }
   }
   return payload;
 }
@@ -768,12 +789,24 @@ export const hqRouter = createRouter({
       const llmsTxtContent =
         report.type === "initial_audit" ? (report.payload?.llmsTxt?.content ?? null) : null;
       const tenantDomain = domainFromWebsiteUrl(tenant.websiteUrl);
+      // Initial Audits deep-link to the full audit document; monthly reports
+      // keep the report archive page. The email carries only a short summary
+      // (score + top findings) — never the whole document.
+      const audit = report.type === "initial_audit" ? report.payload?.audit : undefined;
       const template = reportReadyEmail({
         clientName: tenant.name,
         reportType: REPORT_TYPE_LABELS[report.type],
         periodLabel: report.periodLabel,
-        portalUrl: `${origin}/app/report`,
+        portalUrl: audit
+          ? `${origin}/app/audit/${report.id}`
+          : `${origin}/app/report`,
         headlineScore: report.payload?.headlineScore,
+        auditSummary: audit
+          ? {
+              score: audit.header.headlineScore,
+              findings: audit.actionPlan.slice(0, 2).map((a) => a.title),
+            }
+          : undefined,
         llmsTxtAttached:
           llmsTxtContent && tenantDomain ? { domain: tenantDomain } : undefined,
       });

@@ -4,6 +4,7 @@ import { trpc } from '@/providers/trpc';
 import { icons } from '@/lib/icons';
 import Modal from '@/components/portal/alerts/Modal';
 import { LoadingBlock, ErrorBlock } from '@/components/portal/alerts/QueryState';
+import AuditDocument from '@/components/report/AuditDocument';
 
 /** llms.txt current-status chip — readiness status colors (green/amber/red/gray). */
 const LLMS_STATUS_CHIP: Record<string, string> = {
@@ -74,11 +75,14 @@ export default function ReportReviewModal({
     URL.revokeObjectURL(url);
   };
 
+  const auditDoc = report?.type === 'initial_audit' ? payload?.audit : undefined;
+
   return (
     <Modal
       open={reportId !== null}
       onClose={onClose}
       title={report ? `Review report — ${review.data?.tenantName ?? ''}` : 'Review report'}
+      size={auditDoc ? 'xl' : 'md'}
       footer={
         <>
           <button className="btn-secondary px-4 py-2 text-[12px]" onClick={onClose}>
@@ -107,28 +111,37 @@ export default function ReportReviewModal({
             </span>
           </div>
 
-          <div className="rounded-ares border border-ares-border bg-ares-pageBg p-4">
-            <p className="font-label text-ares-muted">Headline AI visibility score</p>
-            <p className="font-display-num mt-1 text-[26px] text-ares-primaryDark">
-              {payload?.headlineScore !== undefined ? `${payload.headlineScore}/100` : '—'}
-            </p>
-          </div>
+          {/* Full branded audit document (flagship) — staff preview is exactly
+              what the client sees in the portal. Monthly reports and pre-
+              document audits keep the compact preview below. */}
+          {auditDoc && <AuditDocument audit={auditDoc} variant="hq" showPrintButton={false} />}
 
-          <dl className="space-y-2 text-[12px] font-light text-ares-secondarytext">
-            <div className="flex justify-between gap-4">
-              <dt className="text-ares-muted">Google integrations connected</dt>
-              <dd>{payload?.integrationsConnected ?? 0}/3</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-ares-muted">Generated</dt>
-              <dd>{payload?.generatedAt ? new Date(payload.generatedAt).toLocaleString('en-US') : '—'}</dd>
-            </div>
-          </dl>
+          {!auditDoc && (
+            <>
+              <div className="rounded-ares border border-ares-border bg-ares-pageBg p-4">
+                <p className="font-label text-ares-muted">Headline AI visibility score</p>
+                <p className="font-display-num mt-1 text-[26px] text-ares-primaryDark">
+                  {payload?.headlineScore !== undefined ? `${payload.headlineScore}/100` : '—'}
+                </p>
+              </div>
 
-          {payload?.summary && (
-            <p className="rounded-ares border border-ares-border/60 bg-ares-card px-3 py-2 text-[12px] font-light leading-relaxed text-ares-secondarytext">
-              {payload.summary}
-            </p>
+              <dl className="space-y-2 text-[12px] font-light text-ares-secondarytext">
+                <div className="flex justify-between gap-4">
+                  <dt className="text-ares-muted">Google integrations connected</dt>
+                  <dd>{payload?.integrationsConnected ?? 0}/3</dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt className="text-ares-muted">Generated</dt>
+                  <dd>{payload?.generatedAt ? new Date(payload.generatedAt).toLocaleString('en-US') : '—'}</dd>
+                </div>
+              </dl>
+
+              {payload?.summary && (
+                <p className="rounded-ares border border-ares-border/60 bg-ares-card px-3 py-2 text-[12px] font-light leading-relaxed text-ares-secondarytext">
+                  {payload.summary}
+                </p>
+              )}
+            </>
           )}
 
           {llmsTxt && (

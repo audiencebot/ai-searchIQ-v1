@@ -20,6 +20,7 @@ import Alerts from '@/pages/portal/Alerts';
 import ActionPlan from '@/pages/portal/ActionPlan';
 import Ask from '@/pages/portal/Ask';
 import Report from '@/pages/portal/Report';
+import Audit from '@/pages/portal/Audit';
 import Settings from '@/pages/portal/Settings';
 import Connect from '@/pages/Connect';
 import HqLayout from '@/pages/hq/HqLayout';
@@ -68,6 +69,7 @@ export default function App() {
         <Route path="action-plan" element={<ActionPlan />} />
         <Route path="ask" element={<Ask />} />
         <Route path="report" element={<Report />} />
+        <Route path="audit/:reportId" element={<Audit />} />
         <Route path="settings" element={<Settings />} />
       </Route>
 

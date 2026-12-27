@@ -1,7 +1,7 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { reportMonths } from "@db/schema";
+import { reportMonths, reports } from "@db/schema";
 import { createRouter, authedQuery } from "./middleware";
 import { getDb } from "./queries/connection";
 import { requireTenant } from "./tenant";
@@ -59,6 +59,68 @@ export const reportRouter = createRouter({
         month: row.month,
         reportId: row.reportId,
         generatedAt: row.generatedAt,
+        payload: row.payload,
+      };
+    }),
+
+  /**
+   * Initial Audit documents delivered to this tenant (status sent/complete —
+   * in_review drafts are staff-only). Used for the portal audit archive.
+   */
+  auditList: authedQuery.query(async ({ ctx }) => {
+    const { tenantId } = await requireTenant(ctx.user.id);
+    const rows = await getDb()
+      .select({
+        id: reports.id,
+        periodLabel: reports.periodLabel,
+        status: reports.status,
+        completedAt: reports.completedAt,
+        createdAt: reports.createdAt,
+      })
+      .from(reports)
+      .where(
+        and(
+          eq(reports.tenantId, tenantId),
+          eq(reports.type, "initial_audit"),
+          inArray(reports.status, ["sent", "complete"]),
+        ),
+      )
+      .orderBy(desc(reports.createdAt));
+    return rows;
+  }),
+
+  /**
+   * One Initial Audit document for the portal view. TENANT ISOLATION: the
+   * caller's membership tenant must match the report's tenant — anything
+   * else is NOT_FOUND (no existence leak). Only delivered reports
+   * (sent/complete) are visible to clients.
+   */
+  auditById: authedQuery
+    .input(z.object({ reportId: z.number().int().positive() }))
+    .query(async ({ ctx, input }) => {
+      const { tenantId } = await requireTenant(ctx.user.id);
+      const row = await getDb().query.reports.findFirst({
+        where: and(
+          eq(reports.id, input.reportId),
+          eq(reports.tenantId, tenantId),
+          eq(reports.type, "initial_audit"),
+          inArray(reports.status, ["sent", "complete"]),
+        ),
+      });
+      if (!row) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Audit report not found.",
+        });
+      }
+      return {
+        report: {
+          id: row.id,
+          periodLabel: row.periodLabel,
+          status: row.status,
+          completedAt: row.completedAt,
+          createdAt: row.createdAt,
+        },
         payload: row.payload,
       };
     }),

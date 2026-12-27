@@ -13,12 +13,15 @@ export default function Modal({
   title,
   children,
   footer,
+  size = 'md',
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
   footer?: ReactNode;
+  /** 'xl' = document preview (wide, scrollable body). */
+  size?: 'md' | 'xl';
 }) {
   return (
     <AnimatePresence>
@@ -38,7 +41,9 @@ export default function Modal({
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.96 }}
               transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className="pointer-events-auto w-full max-w-md rounded-ares border border-ares-border bg-ares-surface shadow-paper"
+              className={`pointer-events-auto w-full rounded-ares border border-ares-border bg-ares-surface shadow-paper ${
+                size === 'xl' ? 'max-w-5xl' : 'max-w-md'
+              }`}
               role="dialog"
               aria-modal="true"
               aria-label={title}
@@ -53,7 +58,9 @@ export default function Modal({
                   <Icon icon={icons.closeCircle} width={18} height={18} />
                 </button>
               </div>
-              <div className="px-5 py-4">{children}</div>
+              <div className={`px-5 py-4 ${size === 'xl' ? 'max-h-[75vh] overflow-y-auto' : ''}`}>
+                {children}
+              </div>
               {footer && (
                 <div className="flex items-center justify-end gap-2 border-t border-ares-border px-5 py-4">
                   {footer}

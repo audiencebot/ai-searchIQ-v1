@@ -286,16 +286,36 @@ export function reportReadyEmail(args: {
   periodLabel: string;
   portalUrl: string;
   headlineScore?: number;
+  /** Initial Audit (full document): short summary — score + top findings.
+   * The email NEVER embeds the document; it links to the portal view. */
+  auditSummary?: { score: number | null; findings: string[] };
   /** Initial Audit deliverable: the llms.txt file attached to this email. */
   llmsTxtAttached?: { domain: string };
 }): { subject: string; html: string } {
+  const escape = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const scoreValue =
+    args.auditSummary !== undefined ? args.auditSummary.score : args.headlineScore;
   const scoreBlock =
-    args.headlineScore !== undefined
+    scoreValue !== undefined && scoreValue !== null
       ? `<div style="background-color:${CLOUD};border:1px solid ${ICY};border-radius:2px;padding:16px 20px;margin:0 0 20px;">
           <span style="color:${INK};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;">Headline AI visibility score</span><br>
-          <span style="color:${EDITORIAL};font-size:28px;font-weight:600;">${args.headlineScore}</span>
+          <span style="color:${EDITORIAL};font-size:28px;font-weight:600;">${scoreValue}</span>
           <span style="color:${INK};font-size:13px;">/100</span>
         </div>`
+      : "";
+  const findingsBlock =
+    args.auditSummary && args.auditSummary.findings.length > 0
+      ? `<p style="color:${NAVY};font-size:13px;font-weight:600;margin:0 0 8px;">Top findings</p>
+        <table style="width:100%;border-collapse:collapse;margin:0 0 20px;">
+          ${args.auditSummary.findings
+            .map(
+              (f) => `<tr>
+            <td style="padding:8px 12px;border-bottom:1px solid ${ICY};color:${INK};font-size:12px;line-height:1.6;">${escape(f)}</td>
+          </tr>`,
+            )
+            .join("")}
+        </table>`
       : "";
   const llmsTxtBlock = args.llmsTxtAttached
     ? `<div style="background-color:${CLOUD};border:1px solid ${ICY};border-radius:2px;padding:16px 20px;margin:0 0 20px;">
@@ -310,8 +330,9 @@ export function reportReadyEmail(args: {
       (${args.periodLabel}) has been completed and is available in your portal.
     </p>
     ${scoreBlock}
+    ${findingsBlock}
     ${llmsTxtBlock}
-    ${button(args.portalUrl, "View your report")}
+    ${button(args.portalUrl, args.auditSummary ? "View your full audit report" : "View your report")}
   `);
   return {
     subject: `${args.clientName} — your ${args.reportType} (${args.periodLabel}) is ready`,

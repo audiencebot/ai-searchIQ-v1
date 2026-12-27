@@ -766,6 +766,157 @@ export interface ReportPayload {
     currentStatus: string;
     note: string;
   };
+  /** Initial Audit only (post-flagship): the complete branded audit document
+   * assembled by api/services/audit-report.ts. Absent on monthly reports and
+   * audits generated before the full-document build. */
+  audit?: InitialAuditPayload;
+}
+
+// ─── Initial Audit document payload (JSON only — no columns) ─────────────────
+// Assembled by api/services/audit-report.ts and rendered by
+// src/components/report/AuditDocument.tsx. Every section degrades gracefully:
+// missing data → explicit state + note, never an absent key.
+
+export type AuditGapStatus = "cited" | "mentioned" | "absent" | "no_aio";
+
+export interface AuditCitedDomain {
+  domain: string;
+  url: string;
+  title: string;
+}
+
+export interface AuditKeywordRow {
+  keyword: string;
+  status: AuditGapStatus;
+  citedDomains: AuditCitedDomain[];
+}
+
+export interface AuditVisibilitySection {
+  /** ok = keyword rows present; no_keywords = nothing could be checked;
+   * unavailable = check attempted but the data source failed. */
+  state: "ok" | "no_keywords" | "unavailable";
+  note?: string;
+  /** Where the checked keywords came from (null when nothing ran). */
+  keywordsSource: "prompts" | "category_templates" | null;
+  /** 0–100 over keywords WITH an AI answer; null when no AI answers exist. */
+  score: number | null;
+  rows: AuditKeywordRow[];
+  summary: { cited: number; mentioned: number; absent: number; noAio: number; total: number };
+  checkedAt: string | null;
+}
+
+export interface AuditCompetitorRow {
+  domain: string;
+  citationCount: number;
+  uniqueUrls: number;
+  sampleTitle: string;
+}
+
+export interface AuditCompetitorSection {
+  state: "ok" | "no_data";
+  /** AIOs existed but every citation pointed at Google's own properties. */
+  googleKeptCitations: boolean;
+  rows: AuditCompetitorRow[];
+}
+
+export interface AuditBriefItem {
+  keyword: string;
+  competitorDomain: string;
+  markdown: string;
+  /** true when the mock-LLM fallback wrote the brief (no API key). */
+  mock: boolean;
+}
+
+export interface AuditBriefsSection {
+  state: "ok" | "none";
+  note?: string;
+  items: AuditBriefItem[];
+}
+
+/** First-party integration block: connected=false means NO API call was made. */
+export interface AuditFirstPartySection<T> {
+  connected: boolean;
+  /** What connecting unlocks (shown when not connected / data missing). */
+  unlocks: string;
+  data?: T;
+  /** Extra context (e.g. stale token, property inaccessible). */
+  note?: string;
+}
+
+export interface AuditGscData {
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  topPages: { page: string; clicks: number; impressions: number }[];
+}
+
+export interface AuditGa4Data {
+  sessions: number;
+  topChannels: { channel: string; sessions: number }[];
+}
+
+export interface AuditGbpData {
+  calls: number;
+  directionRequests: number;
+  websiteClicks: number;
+}
+
+export interface AuditAiSurfacesData {
+  clicks: number;
+  impressions: number;
+  overallClicks: number;
+  overallImpressions: number;
+  topPages: { page: string; clicks: number; impressions: number }[];
+}
+
+export interface AuditFirstParty {
+  gsc: AuditFirstPartySection<AuditGscData>;
+  ga4: AuditFirstPartySection<AuditGa4Data>;
+  gbp: AuditFirstPartySection<AuditGbpData>;
+  gscAiSurfaces: AuditFirstPartySection<AuditAiSurfacesData>;
+}
+
+export interface AuditActionItem {
+  priority: "high" | "medium" | "low";
+  title: string;
+  detail: string;
+}
+
+export interface InitialAuditPayload {
+  header: {
+    businessName: string;
+    domain: string;
+    categoryLabel: string;
+    generatedAt: string;
+    /** Latest completed scan score; null when no scan has completed. */
+    headlineScore: number | null;
+  };
+  executiveSummary: string;
+  aiVisibility: AuditVisibilitySection;
+  competitorLeaderboard: AuditCompetitorSection;
+  contentBriefs: AuditBriefsSection;
+  firstParty: AuditFirstParty;
+  readiness: {
+    state: "ok" | "unavailable";
+    readiness: AiReadiness | null;
+  };
+  llmsTxt: {
+    content: string | null;
+    currentStatus: string;
+    note: string;
+  };
+  actionPlan: AuditActionItem[];
+  nextSteps: {
+    title: string;
+    items: string[];
+    growthNote: string;
+  };
+  meta: {
+    /** Actual DataForSEO spend for this audit (dollars, capped at $0.10). */
+    auditCost: number;
+    sectionsWithData: number;
+    sectionsTotal: number;
+  };
 }
 
 export type Report = typeof reports.$inferSelect;

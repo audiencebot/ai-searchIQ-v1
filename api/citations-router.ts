@@ -39,7 +39,7 @@ const TYPE_LABELS: Record<string, string> = {
 
 // ─── helpers ─────────────────────────────────────────────────────────────────
 
-function normalizeDomain(url: string): string {
+export function normalizeDomain(url: string): string {
   try {
     const hostname = new URL(url).hostname.toLowerCase();
     return hostname.replace(/^www\./, "");
@@ -48,7 +48,7 @@ function normalizeDomain(url: string): string {
   }
 }
 
-function isClientDomain(target: string, clientDomains: string[]): boolean {
+export function isClientDomain(target: string, clientDomains: string[]): boolean {
   const t = normalizeDomain(target);
   return clientDomains.some((d) => {
     const cd = normalizeDomain(d);
@@ -56,10 +56,26 @@ function isClientDomain(target: string, clientDomains: string[]): boolean {
   });
 }
 
-function isClientMentioned(text: string | null, clientNames: string[]): boolean {
+export function isClientMentioned(text: string | null, clientNames: string[]): boolean {
   if (!text) return false;
   const lower = text.toLowerCase();
   return clientNames.some((n) => lower.includes(n.toLowerCase()));
+}
+
+/**
+ * Classify one AI Overview result for the gap check (exported for the
+ * Initial Audit assembly service — single source of truth for statuses).
+ */
+export function classifyGapStatus(
+  aio: { text: string | null; references: { domain: string }[] },
+  clientDomains: string[],
+  clientNames: string[],
+): (typeof citationGapChecks.$inferSelect)["status"] {
+  const hasAio = aio.text !== null || aio.references.length > 0;
+  if (!hasAio) return "no_aio";
+  if (aio.references.some((r) => isClientDomain(r.domain, clientDomains))) return "cited";
+  if (isClientMentioned(aio.text, clientNames)) return "mentioned";
+  return "absent";
 }
 
 // ─── router ──────────────────────────────────────────────────────────────────
@@ -236,27 +252,15 @@ export const citationsRouter = createRouter({
           if (cached.dataSource === "live") liveCount++;
           else cacheCount++;
 
-          const aio = cached.data;
-          const hasAio = aio.text !== null || aio.references.length > 0;
-
-          let status: (typeof citationGapChecks.$inferSelect)["status"] = "no_aio";
-          if (!hasAio) {
-            status = "no_aio";
-          } else if (aio.references.some((r) => isClientDomain(r.domain, clientDomains))) {
-            status = "cited";
-          } else if (isClientMentioned(aio.text, clientNames)) {
-            status = "mentioned";
-          } else {
-            status = "absent";
-          }
+          const status = classifyGapStatus(cached.data, clientDomains, clientNames);
 
           await db.insert(citationGapChecks).values({
             tenantId,
             promptId: prompt.id,
             keyword,
             status,
-            citedDomains: aio.references,
-            aioText: aio.text,
+            citedDomains: cached.data.references,
+            aioText: cached.data.text,
             cost: cached.cost,
             dataSource: cached.dataSource,
             checkedAt: new Date(),
