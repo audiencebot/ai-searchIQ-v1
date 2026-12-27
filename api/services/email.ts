@@ -46,12 +46,20 @@ export function staffNotifyEmail(): string {
 
 // ─── sendEmail ───────────────────────────────────────────────────────────────
 
+/** File attachment for the Resend API. Base64-encoding happens in the
+ * caller — this service stays transport-only. */
+export interface EmailAttachment {
+  filename: string;
+  contentBase64: string;
+}
+
 export interface SendEmailInput {
   to: string;
   subject: string;
   html: string;
   tenantId: number;
   reportId?: number | null;
+  attachments?: EmailAttachment[];
 }
 
 export interface SendEmailResult {
@@ -61,6 +69,73 @@ export interface SendEmailResult {
 
 const resendResponseSchema = (raw: unknown): { id?: string } =>
   typeof raw === "object" && raw !== null ? (raw as { id?: string }) : {};
+
+export interface ResendPostResult {
+  ok: boolean;
+  status: number;
+  id?: string;
+  /** Trimmed provider error body (for the email_log error column). */
+  errorBody: string;
+  /** True when Resend rejected the request WITH attachments and the send was
+   * retried (and completed) without them — the attachment was dropped. */
+  attachmentsDropped: boolean;
+}
+
+/**
+ * One POST to the Resend API. When attachments are present and Resend
+ * rejects the request (definitive HTTP error — never on network failure,
+ * which could double-send), retries once WITHOUT attachments so the report
+ * email still lands; the fallback is logged. Exported for smokes (mocked
+ * fetch, no DB). Never throws for HTTP errors; network errors propagate to
+ * the caller's try/catch.
+ */
+export async function postToResend(args: {
+  to: string;
+  subject: string;
+  html: string;
+  attachments?: EmailAttachment[];
+}): Promise<ResendPostResult> {
+  const attachments = args.attachments?.length
+    ? args.attachments.map((a) => ({
+        filename: a.filename,
+        content: a.contentBase64,
+      }))
+    : undefined;
+  const post = (withAttachments: boolean) =>
+    fetch(RESEND_API_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${getApiKey()}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: emailFrom(),
+        to: [args.to],
+        subject: args.subject,
+        html: args.html,
+        ...(withAttachments && attachments ? { attachments } : {}),
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+  let res = await post(true);
+  let attachmentsDropped = false;
+  if (!res.ok && attachments) {
+    const rejected = JSON.stringify(await res.json().catch(() => ({}))).slice(0, 300);
+    console.warn(
+      `[email] Resend rejected attachments (HTTP ${res.status}: ${rejected}) — retrying without attachments`,
+    );
+    attachmentsDropped = true;
+    res = await post(false);
+  }
+  const body = resendResponseSchema(await res.json().catch(() => ({})));
+  return {
+    ok: res.ok,
+    status: res.status,
+    id: body.id,
+    errorBody: JSON.stringify(body).slice(0, 500),
+    attachmentsDropped,
+  };
+}
 
 /**
  * Send one email and ALWAYS log the outcome in `email_log`:
@@ -91,23 +166,16 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
   }
 
   try {
-    const res = await fetch(RESEND_API_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${key}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from: emailFrom(),
-        to: [input.to],
-        subject: input.subject,
-        html: input.html,
-      }),
-      signal: AbortSignal.timeout(30_000),
+    const result = await postToResend({
+      to: input.to,
+      subject: input.subject,
+      html: input.html,
+      attachments: input.attachments,
     });
-    const body = resendResponseSchema(await res.json().catch(() => ({})));
-    if (!res.ok) {
-      const error = `Resend HTTP ${res.status}: ${JSON.stringify(body).slice(0, 500)}`;
+    if (!result.ok) {
+      const error = `Resend HTTP ${result.status}: ${result.errorBody}${
+        result.attachmentsDropped ? " (retried without attachments)" : ""
+      }`;
       const [inserted] = await db
         .insert(emailLog)
         .values({ ...logBase, status: "failed", error })
@@ -117,12 +185,17 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
       });
       return { ok: false, entry: row as EmailLogEntry };
     }
+    if (result.attachmentsDropped) {
+      console.warn(
+        `[email] report email to ${input.to} sent WITHOUT attachments (Resend rejected them) — deliver the llms.txt manually`,
+      );
+    }
     const [inserted] = await db
       .insert(emailLog)
       .values({
         ...logBase,
         status: "sent",
-        providerMessageId: body.id ?? null,
+        providerMessageId: result.id ?? null,
         sentAt: new Date(),
       })
       .$returningId();
@@ -213,6 +286,8 @@ export function reportReadyEmail(args: {
   periodLabel: string;
   portalUrl: string;
   headlineScore?: number;
+  /** Initial Audit deliverable: the llms.txt file attached to this email. */
+  llmsTxtAttached?: { domain: string };
 }): { subject: string; html: string } {
   const scoreBlock =
     args.headlineScore !== undefined
@@ -222,6 +297,12 @@ export function reportReadyEmail(args: {
           <span style="color:${INK};font-size:13px;">/100</span>
         </div>`
       : "";
+  const llmsTxtBlock = args.llmsTxtAttached
+    ? `<div style="background-color:${CLOUD};border:1px solid ${ICY};border-radius:2px;padding:16px 20px;margin:0 0 20px;">
+        <span style="color:${INK};font-size:11px;letter-spacing:0.08em;text-transform:uppercase;">Deliverable: your llms.txt</span><br>
+        <span style="color:${INK};font-size:13px;line-height:1.7;">A file that introduces your business to AI assistants. It's attached; your web team places it at <strong>${args.llmsTxtAttached.domain}/llms.txt</strong> (we'll walk you through it on our call).</span>
+      </div>`
+    : "";
   const html = shell(`
     <h1 style="color:${NAVY};font-size:20px;font-weight:600;margin:0 0 16px;">Your ${args.reportType} is ready</h1>
     <p style="color:${INK};font-size:14px;line-height:1.7;margin:0 0 20px;">
@@ -229,6 +310,7 @@ export function reportReadyEmail(args: {
       (${args.periodLabel}) has been completed and is available in your portal.
     </p>
     ${scoreBlock}
+    ${llmsTxtBlock}
     ${button(args.portalUrl, "View your report")}
   `);
   return {

@@ -13,7 +13,7 @@ import {
   citationGapChecks,
   snapshotLeads,
 } from "@db/schema";
-import type { ReportPayload } from "@db/schema";
+import type { ReportPayload, Tenant } from "@db/schema";
 import { BUSINESS_CATEGORIES, PLAN_TIERS } from "@contracts/constants";
 import { createRouter, authedQuery, hqProcedure } from "./middleware";
 import { isStaff } from "./staff";
@@ -28,6 +28,10 @@ import {
 } from "./services/email";
 import { findLatestCompleteScan } from "./queries/tenancy";
 import { GOOGLE_SERVICES } from "./services/google";
+import {
+  buildLlmsTxtDeliverable,
+  domainFromWebsiteUrl,
+} from "./services/llmstxt";
 
 /**
  * HQ admin router (client-management-plan.md §6) — staff-only procedures for
@@ -72,6 +76,33 @@ function periodLabelFor(type: z.infer<typeof reportTypeSchema>, when = new Date(
 
 function requestOrigin(req: Request): string {
   return new URL(req.url).origin;
+}
+
+/**
+ * Assemble the report payload: latest completed scan score + integration
+ * coverage, plus — for `initial_audit` only — the llms.txt deliverable
+ * (generated file + current status on the client domain). Monthly reports
+ * are unchanged. Exported for smokes (no DB access here — the caller passes
+ * the rows it already fetched).
+ */
+export async function buildReportPayload(args: {
+  type: z.infer<typeof reportTypeSchema>;
+  tenant: Tenant;
+  latestScan: Awaited<ReturnType<typeof findLatestCompleteScan>>;
+  integrationsConnected: number;
+}): Promise<ReportPayload> {
+  const payload: ReportPayload = {
+    headlineScore: args.latestScan?.metrics?.score,
+    integrationsConnected: args.integrationsConnected,
+    summary: args.latestScan
+      ? `Based on the latest completed scan (${args.latestScan.completedAt?.toISOString() ?? "unknown date"}).`
+      : "No completed scan data yet — this is a baseline kickoff report.",
+    generatedAt: new Date().toISOString(),
+  };
+  if (args.type === "initial_audit") {
+    payload.llmsTxt = await buildLlmsTxtDeliverable(args.tenant);
+  }
+  return payload;
 }
 
 /** Invite link path for a checklist token (public connect page). */
@@ -609,14 +640,12 @@ export const hqRouter = createRouter({
             ),
           ),
       ]);
-      const payload: ReportPayload = {
-        headlineScore: latestScan?.metrics?.score,
+      const payload = await buildReportPayload({
+        type: input.type,
+        tenant,
+        latestScan,
         integrationsConnected: googleRows[0]?.value ?? 0,
-        summary: latestScan
-          ? `Based on the latest completed scan (${latestScan.completedAt?.toISOString() ?? "unknown date"}).`
-          : "No completed scan data yet — this is a baseline kickoff report.",
-        generatedAt: new Date().toISOString(),
-      };
+      });
       // Review gate: generated → in_review (NOT complete; no client email).
       await db
         .update(reports)
@@ -669,7 +698,11 @@ export const hqRouter = createRouter({
         throw new TRPCError({ code: "NOT_FOUND", message: "Report not found." });
       }
       const tenant = await requireTenantRow(report.tenantId);
-      return { report, tenantName: tenant.name };
+      return {
+        report,
+        tenantName: tenant.name,
+        tenantDomain: domainFromWebsiteUrl(tenant.websiteUrl),
+      };
     }),
 
   /**
@@ -730,13 +763,28 @@ export const hqRouter = createRouter({
           ),
         );
       const origin = requestOrigin(ctx.req);
+      // Initial Audit deliverable: attach the generated llms.txt (base64 here
+      // — sendEmail stays transport-only) and mention it in the email body.
+      const llmsTxtContent =
+        report.type === "initial_audit" ? (report.payload?.llmsTxt?.content ?? null) : null;
+      const tenantDomain = domainFromWebsiteUrl(tenant.websiteUrl);
       const template = reportReadyEmail({
         clientName: tenant.name,
         reportType: REPORT_TYPE_LABELS[report.type],
         periodLabel: report.periodLabel,
         portalUrl: `${origin}/app/report`,
         headlineScore: report.payload?.headlineScore,
+        llmsTxtAttached:
+          llmsTxtContent && tenantDomain ? { domain: tenantDomain } : undefined,
       });
+      const attachments = llmsTxtContent
+        ? [
+            {
+              filename: "llms.txt",
+              contentBase64: Buffer.from(llmsTxtContent, "utf8").toString("base64"),
+            },
+          ]
+        : undefined;
       const results = [];
       for (const contact of contacts) {
         results.push(
@@ -746,6 +794,7 @@ export const hqRouter = createRouter({
             html: template.html,
             tenantId: report.tenantId,
             reportId: report.id,
+            attachments,
           }),
         );
       }

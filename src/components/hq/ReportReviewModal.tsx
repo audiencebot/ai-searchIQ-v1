@@ -1,8 +1,21 @@
+import { useState } from 'react';
 import { Icon } from '@iconify/react';
 import { trpc } from '@/providers/trpc';
 import { icons } from '@/lib/icons';
 import Modal from '@/components/portal/alerts/Modal';
 import { LoadingBlock, ErrorBlock } from '@/components/portal/alerts/QueryState';
+
+/** llms.txt current-status chip — readiness status colors (green/amber/red/gray). */
+const LLMS_STATUS_CHIP: Record<string, string> = {
+  present: 'border-emerald-300 bg-emerald-50 text-emerald-700',
+  missing: 'border-amber-300 bg-amber-50 text-amber-700',
+  protected: 'border-amber-300 bg-amber-50 text-amber-700',
+  unknown: 'border-gray-300 bg-gray-50 text-gray-500',
+};
+
+function llmsStatusChipClass(status: string): string {
+  return LLMS_STATUS_CHIP[status] ?? LLMS_STATUS_CHIP.unknown;
+}
 
 /**
  * Phase 1.5 report review gate: staff preview of a generated report before
@@ -36,6 +49,30 @@ export default function ReportReviewModal({
 
   const report = review.data?.report;
   const payload = report?.payload;
+  const llmsTxt = payload?.llmsTxt;
+  const tenantDomain = review.data?.tenantDomain;
+  const [copied, setCopied] = useState(false);
+
+  const copyLlmsTxt = async () => {
+    if (!llmsTxt?.content) return;
+    try {
+      await navigator.clipboard.writeText(llmsTxt.content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      onError('Copy failed — select the preview text manually.');
+    }
+  };
+
+  const downloadLlmsTxt = () => {
+    if (!llmsTxt?.content) return;
+    const url = URL.createObjectURL(new Blob([llmsTxt.content], { type: 'text/plain' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'llms.txt';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   return (
     <Modal
@@ -92,6 +129,56 @@ export default function ReportReviewModal({
             <p className="rounded-ares border border-ares-border/60 bg-ares-card px-3 py-2 text-[12px] font-light leading-relaxed text-ares-secondarytext">
               {payload.summary}
             </p>
+          )}
+
+          {llmsTxt && (
+            <div className="space-y-2 rounded-ares border border-ares-border bg-ares-pageBg p-4">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-label text-ares-muted">llms.txt deliverable</p>
+                <span
+                  className={`rounded-ares border px-2 py-0.5 text-[10px] font-medium ${llmsStatusChipClass(llmsTxt.currentStatus)}`}
+                >
+                  {llmsTxt.currentStatus}
+                </span>
+              </div>
+
+              {llmsTxt.content ? (
+                <>
+                  <p className="text-[11px] font-light text-ares-secondarytext">{llmsTxt.note}</p>
+                  <pre className="max-h-48 overflow-auto whitespace-pre-wrap rounded-ares border border-ares-border/60 bg-ares-card p-3 font-mono text-[11px] leading-relaxed text-ares-secondarytext">
+                    {llmsTxt.content}
+                  </pre>
+                  <div className="flex items-center gap-2">
+                    <button
+                      className="btn-secondary flex items-center gap-1 px-3 py-1.5 text-[11px]"
+                      onClick={copyLlmsTxt}
+                    >
+                      <Icon icon={icons.copyLinear} width={13} height={13} />
+                      {copied ? 'Copied' : 'Copy'}
+                    </button>
+                    <button
+                      className="btn-secondary flex items-center gap-1 px-3 py-1.5 text-[11px]"
+                      onClick={downloadLlmsTxt}
+                    >
+                      <Icon icon={icons.downloadMinimalistic} width={13} height={13} />
+                      Download llms.txt
+                    </button>
+                  </div>
+                  <p className="text-[10px] font-light text-ares-muted">
+                    Send during the walkthrough — the client (or their web team) places this file
+                    at {tenantDomain || 'the client domain'}/llms.txt.
+                  </p>
+                </>
+              ) : (
+                <p className="flex items-start gap-1.5 rounded-ares border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-light text-amber-700">
+                  <Icon icon={icons.dangerTriangle} width={13} height={13} className="mt-0.5 shrink-0" />
+                  <span>
+                    {llmsTxt.note} — complete this before approving; the client email promises the
+                    llms.txt deliverable.
+                  </span>
+                </p>
+              )}
+            </div>
           )}
 
           <p className="text-[10px] font-light text-ares-muted">

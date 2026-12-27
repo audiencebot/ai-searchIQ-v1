@@ -759,6 +759,13 @@ export interface ReportPayload {
   integrationsConnected?: number;
   summary?: string;
   generatedAt?: string;
+  /** Initial Audit only: the generated llms.txt deliverable (payload JSON —
+   * no columns). Absent on monthly reports and pre-feature reports. */
+  llmsTxt?: {
+    content: string | null;
+    currentStatus: string;
+    note: string;
+  };
 }
 
 export type Report = typeof reports.$inferSelect;
