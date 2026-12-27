@@ -178,24 +178,11 @@ const aiOverviewResultSchema = z
                 .transform((v) => v ?? []),
               // Citations also live inside each ai_overview_element (verified
               // live 2026-12-27: top-level refs can be EMPTY while nested ones
-              // hold the citations — esp. local-intent queries).
+              // hold the citations — esp. local-intent queries). NOTE: other
+              // item types (people_also_ask etc.) carry `items` as strings —
+              // keep this `unknown` and extract defensively in code below.
               items: z
-                .array(
-                  z
-                    .object({
-                      references: z
-                        .array(
-                          z.object({
-                            title: z.string().nullish(),
-                            url: z.string().nullish(),
-                            domain: z.string().nullish(),
-                          }),
-                        )
-                        .nullish()
-                        .transform((v) => v ?? []),
-                    })
-                    .passthrough(),
-                )
+                .array(z.unknown())
                 .nullish()
                 .transform((v) => v ?? []),
             })
@@ -492,7 +479,22 @@ export async function getSerpAiOverview(
       (aioItem?.references?.length ?? 0) > 0
         ? (aioItem?.references ?? [])
         : (aioItem?.links ?? []);
-    const nestedRefs = (aioItem?.items ?? []).flatMap((el) => el.references ?? []);
+    const nestedRefSchema = z.object({
+      references: z
+        .array(
+          z.object({
+            title: z.string().nullish(),
+            url: z.string().nullish(),
+            domain: z.string().nullish(),
+          }),
+        )
+        .nullish()
+        .transform((v) => v ?? []),
+    });
+    const nestedRefs = (aioItem?.items ?? []).flatMap((el) => {
+      const parsedEl = nestedRefSchema.safeParse(el);
+      return parsedEl.success ? parsedEl.data.references : [];
+    });
     const seen = new Set<string>();
     const references = [...topRefs, ...nestedRefs]
       .filter((l): l is typeof l & { url: string } => !!l.url)
