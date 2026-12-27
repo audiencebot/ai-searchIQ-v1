@@ -335,6 +335,9 @@ export function snapshotResultsEmail(args: {
   score: number | null;
   results: { query: string; aioPresent: boolean; cited: boolean }[];
   competitors: { domain: string; citedIn: number }[];
+  /** true when AIOs existed, cited only Google-owned properties, and left
+   * zero competitor domains — the local-market GBP story (2026-12-27). */
+  googleKeptCitations?: boolean;
 }): { subject: string; html: string } {
   const auditHref = `mailto:hello@aisearchiq.net?subject=${encodeURIComponent(
     `Initial Audit — ${args.domain}`,
@@ -371,7 +374,12 @@ export function snapshotResultsEmail(args: {
 
   const competitorRows =
     args.competitors.length === 0
-      ? `<p style="color:${INK};font-size:13px;line-height:1.7;margin:0 0 12px;">No competitor domains were cited in these AI answers.</p>`
+      ? args.googleKeptCitations
+        ? `<div style="background-color:${CLOUD};border:1px solid ${ICY};border-radius:2px;padding:16px 20px;margin:0 0 20px;">
+            <p style="color:${NAVY};font-size:13px;font-weight:600;margin:0 0 8px;">Google kept every citation for itself.</p>
+            <p style="color:${INK};font-size:13px;line-height:1.7;margin:0;">In these AI answers, Google didn't cite a single business website — every reference pointed to its own properties (Maps and Business Profiles). In your market, AI visibility runs through your <strong>Google Business Profile first, your website second</strong> — a layer most local businesses haven't optimized yet. That's the opening.</p>
+          </div>`
+        : `<p style="color:${INK};font-size:13px;line-height:1.7;margin:0 0 12px;">No competitor domains were cited in these AI answers.</p>`
       : `<table style="width:100%;border-collapse:collapse;margin:0 0 20px;">
           ${args.competitors
             .map(

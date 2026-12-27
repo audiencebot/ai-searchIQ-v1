@@ -424,6 +424,18 @@ export const snapshotRouter = createRouter({
         .map(([domain, n]) => ({ domain, citedIn: n }))
         .sort((a, b) => b.citedIn - a.citedIn);
 
+      // "Google kept every citation": AIOs existed, every citation pointed at
+      // Google-owned properties, no competitor domains survived the filter.
+      const anyAio = lead.resultsJson.some((r) => r.aioPresent);
+      const googleKeptCitations =
+        anyAio &&
+        competitors.length === 0 &&
+        lead.resultsJson.some((r) =>
+          r.citedDomains.some((d) =>
+            GOOGLE_OWNED.test(d.toLowerCase().replace(/^www\./, "")),
+          ),
+        );
+
       const { subject, html } = snapshotResultsEmail({
         domain: lead.domain,
         categoryLabel:
@@ -432,6 +444,7 @@ export const snapshotRouter = createRouter({
         score: lead.score,
         results: lead.resultsJson,
         competitors,
+        googleKeptCitations,
       });
 
       const logTenantId = await emailLogTenantId();
@@ -452,6 +465,7 @@ export const snapshotRouter = createRouter({
         score: lead.score,
         results: lead.resultsJson,
         competitors,
+        googleKeptCitations,
       };
     }),
 });

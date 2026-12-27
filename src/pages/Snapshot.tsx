@@ -25,6 +25,7 @@ interface FreeResults {
 interface UnlockedResults {
   competitors: { domain: string; citedIn: number }[];
   results: { query: string; aioPresent: boolean; cited: boolean; citedDomains: string[] }[];
+  googleKeptCitations?: boolean;
 }
 
 const STEPS = [
@@ -527,7 +528,9 @@ function ResultsView({
                   {unlocked.competitors.length === 0 && (
                     <tr>
                       <td colSpan={2} className="px-2 py-6 text-center font-light text-[#BDEAFF]/50">
-                        No competitor domains were cited in these answers.
+                        {unlocked.googleKeptCitations
+                          ? "Google kept every citation for itself — all references pointed to Maps/Business Profiles. In your market, AI visibility runs through your Google Business Profile first."
+                          : "No competitor domains were cited in these answers."}
                       </td>
                     </tr>
                   )}
