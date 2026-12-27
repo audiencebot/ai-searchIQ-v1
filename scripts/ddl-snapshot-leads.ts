@@ -23,6 +23,7 @@ async function main() {
       city varchar(255) NULL,
       score int NULL,
       resultsJson json NOT NULL,
+      readinessJson json NULL,
       runCost float NULL,
       ipHash varchar(64) NOT NULL,
       createdAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -32,6 +33,21 @@ async function main() {
   `);
 
   console.log("Table created successfully.");
+
+  // Idempotent column add for pre-existing databases (AI Readiness checks,
+  // 2026-12-27): SHOW COLUMNS first, ALTER only when missing.
+  const [existingCols] = await db.execute("SHOW COLUMNS FROM snapshot_leads");
+  const hasReadiness = (existingCols as { Field: string }[]).some(
+    (c) => c.Field === "readinessJson",
+  );
+  if (!hasReadiness) {
+    await db.execute(
+      "ALTER TABLE snapshot_leads ADD COLUMN readinessJson json NULL AFTER resultsJson",
+    );
+    console.log("Added readinessJson column to existing table.");
+  } else {
+    console.log("readinessJson column already present — no ALTER needed.");
+  }
 
   // Verify
   const [cols] = await db.execute("SHOW COLUMNS FROM snapshot_leads");

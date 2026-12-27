@@ -14,18 +14,36 @@ import { BUSINESS_CATEGORIES, BUSINESS_CATEGORY_LABELS, type BusinessCategory } 
 
 type Phase = 'form' | 'running' | 'results';
 
+interface AiReadiness {
+  robotsTxt: {
+    status: 'blocked' | 'allowed' | 'no_robots_txt' | 'unknown';
+    blockedBots: string[];
+    note: string;
+  };
+  structuredData: {
+    status: 'local_schema' | 'other_schema' | 'no_schema' | 'unknown';
+    schemaTypes: string[];
+    note: string;
+  };
+  llmsTxt: { status: 'present' | 'missing' | 'unknown'; note: string };
+  checkedAt: string;
+}
+
 interface FreeResults {
   runId: number;
   domain: string;
   score: number | null;
   results: { query: string; aioPresent: boolean; cited: boolean }[];
   topCompetitor: string | null;
+  /** AI Readiness checks — the FREE-tier teaser (robots.txt, JSON-LD, llms.txt). */
+  readiness: AiReadiness;
 }
 
 interface UnlockedResults {
   competitors: { domain: string; citedIn: number }[];
   results: { query: string; aioPresent: boolean; cited: boolean; citedDomains: string[] }[];
   googleKeptCitations?: boolean;
+  readiness?: AiReadiness | null;
 }
 
 const STEPS = [
@@ -329,6 +347,159 @@ function ScoreDial({ score }: { score: number }) {
   );
 }
 
+type ChipTone = 'pass' | 'warn' | 'fail' | 'unknown';
+
+const CHIP_STYLES: Record<ChipTone, string> = {
+  pass: 'border-emerald-400/40 bg-emerald-400/10 text-emerald-300',
+  warn: 'border-amber-400/40 bg-amber-400/10 text-amber-300',
+  fail: 'border-red-400/40 bg-red-400/10 text-red-300',
+  unknown: 'border-[#BDEAFF]/20 bg-[#BDEAFF]/5 text-[#BDEAFF]/50',
+};
+
+const CHIP_ICON: Record<ChipTone, typeof icons.checkCircle> = {
+  pass: icons.checkCircle,
+  warn: icons.dangerTriangle,
+  fail: icons.closeCircle,
+  unknown: icons.dangerTriangle,
+};
+
+/** One readiness check chip: label + status + one-line "why it matters". */
+function ReadinessChip({ label, tone, statusLabel, line }: {
+  label: string;
+  tone: ChipTone;
+  statusLabel: string;
+  line: string;
+}) {
+  return (
+    <div className="flex flex-col gap-2 rounded-[2px] border border-[#BDEAFF]/15 bg-[#10242D] p-4">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12px] font-medium text-white">{label}</span>
+        <span
+          className={cn(
+            'flex shrink-0 items-center gap-1 rounded-[2px] border px-2 py-0.5 text-[10px] font-medium',
+            CHIP_STYLES[tone]
+          )}
+        >
+          <Icon icon={CHIP_ICON[tone]} width={11} height={11} /> {statusLabel}
+        </span>
+      </div>
+      <p className="text-[11px] font-light leading-relaxed text-[#BDEAFF]/60">{line}</p>
+    </div>
+  );
+}
+
+/** AI Readiness strip — FREE-tier teaser: 3 zero-cost checks on the
+ * visitor's own domain (robots.txt AI-crawler rules, homepage JSON-LD,
+ * llms.txt). */
+function ReadinessStrip({ readiness }: { readiness: AiReadiness }) {
+  const chips: { label: string; tone: ChipTone; statusLabel: string; line: string }[] = [];
+
+  // Check 1 — robots.txt AI-crawler rules
+  if (readiness.robotsTxt.status === 'blocked') {
+    const n = readiness.robotsTxt.blockedBots.length;
+    chips.push({
+      label: 'robots.txt',
+      tone: 'fail',
+      statusLabel: 'Blocked',
+      line: `Your site blocks ${n} AI crawler${n === 1 ? '' : 's'} (${readiness.robotsTxt.blockedBots.join(', ')}) — they can't cite what they can't read`,
+    });
+  } else if (readiness.robotsTxt.status === 'allowed') {
+    chips.push({
+      label: 'robots.txt',
+      tone: 'pass',
+      statusLabel: 'Allowed',
+      line: 'AI crawlers can read your site',
+    });
+  } else if (readiness.robotsTxt.status === 'no_robots_txt') {
+    chips.push({
+      label: 'robots.txt',
+      tone: 'pass',
+      statusLabel: 'Allowed',
+      line: 'No robots.txt — AI crawlers default to allowed',
+    });
+  } else {
+    chips.push({
+      label: 'robots.txt',
+      tone: 'unknown',
+      statusLabel: 'Unknown',
+      line: "We couldn't check your robots.txt",
+    });
+  }
+
+  // Check 2 — homepage structured data (JSON-LD)
+  if (readiness.structuredData.status === 'local_schema') {
+    // Backend note is "{Type} schema declares the business type" — recover Type.
+    const declared = readiness.structuredData.note.split(' schema declares')[0];
+    const type = declared !== readiness.structuredData.note
+      ? declared
+      : (readiness.structuredData.schemaTypes[0] ?? 'LocalBusiness');
+    chips.push({
+      label: 'Structured data',
+      tone: 'pass',
+      statusLabel: 'Found',
+      line: `${type} schema found — AI systems can confirm what your business is`,
+    });
+  } else if (readiness.structuredData.status === 'other_schema') {
+    chips.push({
+      label: 'Structured data',
+      tone: 'warn',
+      statusLabel: 'Incomplete',
+      line: "Structured data exists but doesn't declare your business type",
+    });
+  } else if (readiness.structuredData.status === 'no_schema') {
+    chips.push({
+      label: 'Structured data',
+      tone: 'fail',
+      statusLabel: 'Missing',
+      line: 'No structured business data found on your homepage',
+    });
+  } else {
+    chips.push({
+      label: 'Structured data',
+      tone: 'unknown',
+      statusLabel: 'Unknown',
+      line: "We couldn't check your homepage structured data",
+    });
+  }
+
+  // Check 3 — llms.txt (honest framing: emerging convention, NOT a factor)
+  if (readiness.llmsTxt.status === 'present') {
+    chips.push({
+      label: 'llms.txt',
+      tone: 'pass',
+      statusLabel: 'Found',
+      line: 'llms.txt found',
+    });
+  } else if (readiness.llmsTxt.status === 'missing') {
+    chips.push({
+      label: 'llms.txt',
+      tone: 'unknown',
+      statusLabel: 'Missing',
+      line: 'No llms.txt — an emerging convention, not a proven visibility factor',
+    });
+  } else {
+    chips.push({
+      label: 'llms.txt',
+      tone: 'unknown',
+      statusLabel: 'Unknown',
+      line: "We couldn't check llms.txt — an emerging convention, not a proven visibility factor",
+    });
+  }
+
+  return (
+    <div className="rounded-[2px] border border-[#BDEAFF]/20 bg-[#0B1A21] p-6 sm:p-8">
+      <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-[#83D6FA]">
+        AI readiness — can AI systems read your site?
+      </p>
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        {chips.map((c) => (
+          <ReadinessChip key={c.label} {...c} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ResultsView({
   free,
   unlocked,
@@ -345,7 +516,12 @@ function ResultsView({
   const unlock = trpc.snapshot.unlockSnapshot.useMutation({
     onSuccess: (data) => {
       setUnlockError('');
-      onUnlocked({ competitors: data.competitors, results: data.results });
+      onUnlocked({
+        competitors: data.competitors,
+        results: data.results,
+        googleKeptCitations: data.googleKeptCitations,
+        readiness: data.readiness,
+      });
     },
     onError: (err) => setUnlockError(err.message || 'Something went wrong — please try again.'),
   });
@@ -407,6 +583,11 @@ function ResultsView({
           )}
         </div>
       </div>
+
+      {/* AI Readiness strip — FREE-tier teaser (3 zero-cost checks) */}
+      {(unlocked?.readiness ?? free.readiness) && (
+        <ReadinessStrip readiness={(unlocked?.readiness ?? free.readiness)!} />
+      )}
 
       {/* Per-query verdicts */}
       <div className="rounded-[2px] border border-[#BDEAFF]/20 bg-[#0B1A21] p-6 sm:p-8">

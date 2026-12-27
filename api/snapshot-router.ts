@@ -15,6 +15,7 @@ import {
   isDataForSeoConfigured,
 } from "./services/dataforseo";
 import { sendEmail, snapshotResultsEmail, staffNotifyEmail } from "./services/email";
+import { checkAiReadiness, type AiReadiness, type ReadinessFetcher } from "./services/readiness";
 
 /**
  * Free AI Visibility Snapshot — public lead magnet (/snapshot, no auth).
@@ -262,6 +263,33 @@ const liveFetcher: SnapshotAioFetcher = async (query) => {
   return { text: res.data.text, references: res.data.references, cost: res.cost };
 };
 
+export interface SnapshotRun {
+  execution: SnapshotExecution;
+  readiness: AiReadiness;
+}
+
+/**
+ * Full snapshot run: the 5 DataForSEO AIO queries IN PARALLEL with the
+ * zero-cost AI Readiness checks against the visitor's own domain. Throws
+ * only if the DataForSEO execution fails — checkAiReadiness never throws
+ * (every readiness failure degrades to `unknown`). fetchWeb is injectable
+ * so smoke tests never touch a live domain.
+ */
+export async function executeSnapshotRun(args: {
+  domain: string;
+  category: BusinessCategory;
+  city?: string | null;
+  fetchAio: SnapshotAioFetcher;
+  fetchWeb?: ReadinessFetcher;
+}): Promise<SnapshotRun> {
+  const readinessPromise = checkAiReadiness(
+    args.domain,
+    args.fetchWeb ? { fetchImpl: args.fetchWeb } : {},
+  );
+  const execution = await executeSnapshot(args);
+  return { execution, readiness: await readinessPromise };
+}
+
 // ─── email_log needs a tenantId (FK) — reuse the magic-auth fallback ─────────
 
 async function emailLogTenantId(): Promise<number> {
@@ -338,10 +366,11 @@ export const snapshotRouter = createRouter({
       });
     }
 
-    // ── Run the snapshot (5 live DataForSEO AIO calls) ──
-    let execution: SnapshotExecution;
+    // ── Run the snapshot: 5 live DataForSEO AIO calls IN PARALLEL with the
+    // zero-cost AI Readiness checks against the visitor's own domain ──
+    let run: SnapshotRun;
     try {
-      execution = await executeSnapshot({
+      run = await executeSnapshotRun({
         domain,
         category: input.category,
         city: input.city,
@@ -355,6 +384,7 @@ export const snapshotRouter = createRouter({
           "Google's data partner hiccuped on that run. Please try again — it usually works on retry.",
       });
     }
+    const { execution, readiness } = run;
 
     // ── Persist the lead (email NULL until the unlock gate) ──
     const [inserted] = await db
@@ -365,12 +395,14 @@ export const snapshotRouter = createRouter({
         city: input.city?.trim() || null,
         score: execution.score,
         resultsJson: execution.results,
+        readinessJson: readiness,
         runCost: execution.runCost,
         ipHash,
       })
       .$returningId();
 
-    // ── FREE tier: score, per-query verdict, ONE revealed competitor ──
+    // ── FREE tier: score, per-query verdict, ONE revealed competitor,
+    // plus the full AI Readiness summary (it's the teaser) ──
     return {
       runId: inserted.id,
       domain,
@@ -381,6 +413,7 @@ export const snapshotRouter = createRouter({
         cited: r.cited,
       })),
       topCompetitor: execution.topCompetitor,
+      readiness,
     };
   }),
 
@@ -436,6 +469,8 @@ export const snapshotRouter = createRouter({
           ),
         );
 
+      const readiness = lead.readinessJson ?? null;
+
       const { subject, html } = snapshotResultsEmail({
         domain: lead.domain,
         categoryLabel:
@@ -445,6 +480,7 @@ export const snapshotRouter = createRouter({
         results: lead.resultsJson,
         competitors,
         googleKeptCitations,
+        readiness,
       });
 
       const logTenantId = await emailLogTenantId();
@@ -466,6 +502,7 @@ export const snapshotRouter = createRouter({
         results: lead.resultsJson,
         competitors,
         googleKeptCitations,
+        readiness,
       };
     }),
 });

@@ -907,6 +907,12 @@ export interface SnapshotQueryResult {
   citedDomains: string[];
 }
 
+// AI Readiness check results (robots.txt / JSON-LD / llms.txt) — stored in
+// the nullable `readinessJson` column (NULL for runs before 2026-12-27).
+// Type lives in the service that produces it; import-only here.
+import type { AiReadiness } from "../api/services/readiness";
+export type { AiReadiness };
+
 export const snapshotLeads = mysqlTable(
   "snapshot_leads",
   {
@@ -919,6 +925,11 @@ export const snapshotLeads = mysqlTable(
     // showed no AI Overviews for any of the run's queries.
     score: int("score"),
     resultsJson: json("resultsJson").$type<SnapshotQueryResult[]>().notNull(),
+    // AI Readiness checks run in parallel with the DataForSEO queries.
+    // Separate nullable column (NOT folded into resultsJson) so existing
+    // resultsJson consumers (unlockSnapshot array iteration, HQ views,
+    // smokes) keep working untouched. NULL for pre-feature runs.
+    readinessJson: json("readinessJson").$type<AiReadiness | null>(),
     runCost: float("runCost"),
     ipHash: varchar("ipHash", { length: 64 }).notNull(),
     createdAt: timestamp("createdAt").defaultNow().notNull(),

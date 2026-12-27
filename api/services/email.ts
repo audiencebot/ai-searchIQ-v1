@@ -1,8 +1,9 @@
 import { emailLog, tenants } from "@db/schema";
-import type { EmailLogEntry } from "@db/schema";
+import type { AiReadiness, EmailLogEntry } from "@db/schema";
 import { eq } from "drizzle-orm";
 import { PLAN_LABELS, type PlanTier } from "@contracts/constants";
 import { getDb } from "../queries/connection";
+import { localBusinessType } from "./readiness";
 
 /**
  * Transactional email via the Resend HTTP API (client-management-plan.md §5).
@@ -324,6 +325,96 @@ export function magicLinkEmail(args: {
 }
 
 /**
+ * AI Readiness rows for the snapshot results email — 3 checks with a status
+ * dot (green pass / amber warn / red fail / gray unknown) and the same
+ * one-liner copy as the /snapshot results UI. llms.txt keeps its honest
+ * framing: an emerging convention, not a proven visibility factor.
+ */
+function readinessEmailRows(
+  r: AiReadiness,
+  escape: (s: string) => string,
+): string {
+  const GREEN = "#1B7F4B";
+  const AMBER = "#B0815B";
+  const RED = "#B3261E";
+  const GRAY = "#8A9BA3";
+
+  const rows: { label: string; color: string; line: string }[] = [];
+
+  // robots.txt AI-crawler rules
+  if (r.robotsTxt.status === "blocked") {
+    const n = r.robotsTxt.blockedBots.length;
+    rows.push({
+      label: "robots.txt",
+      color: RED,
+      line: `Your site blocks ${n} AI crawler${n === 1 ? "" : "s"} (${escape(r.robotsTxt.blockedBots.join(", "))}) — they can't cite what they can't read`,
+    });
+  } else if (r.robotsTxt.status === "allowed") {
+    rows.push({ label: "robots.txt", color: GREEN, line: "AI crawlers can read your site" });
+  } else if (r.robotsTxt.status === "no_robots_txt") {
+    rows.push({ label: "robots.txt", color: GREEN, line: "No robots.txt — AI crawlers default to allowed" });
+  } else {
+    rows.push({ label: "robots.txt", color: GRAY, line: "We couldn't check your robots.txt" });
+  }
+
+  // Homepage structured data (JSON-LD)
+  if (r.structuredData.status === "local_schema") {
+    const type = localBusinessType(r.structuredData.schemaTypes) ?? "LocalBusiness";
+    rows.push({
+      label: "Structured data",
+      color: GREEN,
+      line: `${escape(type)} schema found — AI systems can confirm what your business is`,
+    });
+  } else if (r.structuredData.status === "other_schema") {
+    rows.push({
+      label: "Structured data",
+      color: AMBER,
+      line: "Structured data exists but doesn't declare your business type",
+    });
+  } else if (r.structuredData.status === "no_schema") {
+    rows.push({
+      label: "Structured data",
+      color: RED,
+      line: "No structured business data found on your homepage",
+    });
+  } else {
+    rows.push({ label: "Structured data", color: GRAY, line: "We couldn't check your homepage structured data" });
+  }
+
+  // llms.txt — honest framing always (emerging convention, not a factor)
+  if (r.llmsTxt.status === "present") {
+    rows.push({ label: "llms.txt", color: GREEN, line: "llms.txt found" });
+  } else if (r.llmsTxt.status === "missing") {
+    rows.push({
+      label: "llms.txt",
+      color: GRAY,
+      line: "No llms.txt — an emerging convention, not a proven visibility factor",
+    });
+  } else {
+    rows.push({
+      label: "llms.txt",
+      color: GRAY,
+      line: "We couldn't check llms.txt — an emerging convention, not a proven visibility factor",
+    });
+  }
+
+  return `<p style="color:${NAVY};font-size:13px;font-weight:600;margin:0 0 8px;">AI readiness — can AI systems read your site?</p>
+    <table style="width:100%;border-collapse:collapse;margin:0 0 20px;">
+      ${rows
+        .map(
+          (row) => `<tr>
+        <td style="padding:8px 12px;border-bottom:1px solid ${ICY};width:16px;">
+          <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background-color:${row.color};"></span>
+        </td>
+        <td style="padding:8px 12px;border-bottom:1px solid ${ICY};color:${NAVY};font-size:12px;font-weight:600;white-space:nowrap;">${row.label}</td>
+        <td style="padding:8px 12px;border-bottom:1px solid ${ICY};color:${INK};font-size:12px;">${row.line}</td>
+      </tr>`,
+        )
+        .join("")}
+    </table>`;
+}
+
+/**
  * Free AI Visibility Snapshot — full results email (sent after the email
  * gate on /snapshot). Includes every competitor Google cited plus the
  * "Book your full Initial Audit ($399)" mailto CTA.
@@ -338,6 +429,8 @@ export function snapshotResultsEmail(args: {
   /** true when AIOs existed, cited only Google-owned properties, and left
    * zero competitor domains — the local-market GBP story (2026-12-27). */
   googleKeptCitations?: boolean;
+  /** AI Readiness checks from the run (absent for pre-feature leads). */
+  readiness?: AiReadiness | null;
 }): { subject: string; html: string } {
   const auditHref = `mailto:hello@aisearchiq.net?subject=${encodeURIComponent(
     `Initial Audit — ${args.domain}`,
@@ -402,6 +495,7 @@ export function snapshotResultsEmail(args: {
     <table style="width:100%;border-collapse:collapse;margin:0 0 20px;">${queryRows}</table>
     <p style="color:${NAVY};font-size:13px;font-weight:600;margin:0 0 8px;">Every competitor Google cited instead of you</p>
     ${competitorRows}
+    ${args.readiness ? readinessEmailRows(args.readiness, escape) : ""}
     <p style="color:${INK};font-size:14px;line-height:1.7;margin:0 0 12px;">
       Want this fixed? The <strong>Initial Audit ($399)</strong> maps every AI answer in
       your market, finds why competitors get cited, and hands you the plan to take their spot.
