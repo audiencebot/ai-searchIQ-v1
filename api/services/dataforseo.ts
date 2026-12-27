@@ -151,6 +151,11 @@ const aiOverviewResultSchema = z
             .object({
               type: z.string(),
               text: z.string().nullish(),
+              // AIO body can arrive as `text` or `markdown` depending on endpoint.
+              markdown: z.string().nullish(),
+              // true = Google generated the AIO on demand; content only arrives
+              // when the request sets load_async_ai_overview:true.
+              asynchronous_ai_overview: z.boolean().nullish(),
               links: z
                 .array(
                   z.object({
@@ -168,6 +173,28 @@ const aiOverviewResultSchema = z
                     url: z.string().nullish(),
                     domain: z.string().nullish(),
                   }),
+                )
+                .nullish()
+                .transform((v) => v ?? []),
+              // Citations also live inside each ai_overview_element (verified
+              // live 2026-12-27: top-level refs can be EMPTY while nested ones
+              // hold the citations — esp. local-intent queries).
+              items: z
+                .array(
+                  z
+                    .object({
+                      references: z
+                        .array(
+                          z.object({
+                            title: z.string().nullish(),
+                            url: z.string().nullish(),
+                            domain: z.string().nullish(),
+                          }),
+                        )
+                        .nullish()
+                        .transform((v) => v ?? []),
+                    })
+                    .passthrough(),
                 )
                 .nullish()
                 .transform((v) => v ?? []),
@@ -445,15 +472,37 @@ export async function getSerpAiOverview(
         location_code: locationCode,
         language_code: languageCode,
         load_ai_overview: true,
+        // Async AIOs (Google generates on demand) otherwise return with
+        // asynchronous_ai_overview:true and EMPTY text/references — we silently
+        // misread them as "no AIO" (verified live 2026-12-27). DataForSEO
+        // charges +$0.0006 only when an async AIO is actually retrieved;
+        // refunded when cached or absent.
+        load_async_ai_overview: true,
       },
     ]);
     const parsed = aiOverviewResultSchema.parse(result);
     const aioItem = (parsed?.[0]?.items ?? []).find((i) => i.type === "ai_overview");
 
-    // Defensive extraction: DataForSEO has used both `links` and `references`.
-    const rawLinks = aioItem?.links ?? aioItem?.references ?? [];
-    const references = rawLinks
+    // Per DataForSEO docs, `references` are the real citations; `links` are
+    // in-text hyperlinks and must NOT be counted as citations. Prefer
+    // references; fall back to links only for legacy response shapes.
+    // Merge nested ai_overview_element references too (top-level can be empty
+    // while nested holds citations), strip #:~:text= fragments, dedupe.
+    const topRefs =
+      (aioItem?.references?.length ?? 0) > 0
+        ? (aioItem?.references ?? [])
+        : (aioItem?.links ?? []);
+    const nestedRefs = (aioItem?.items ?? []).flatMap((el) => el.references ?? []);
+    const seen = new Set<string>();
+    const references = [...topRefs, ...nestedRefs]
       .filter((l): l is typeof l & { url: string } => !!l.url)
+      .map((l) => ({ ...l, url: l.url.replace(/#:~:text=.*$/, "") }))
+      .filter((l) => {
+        const key = `${(l.domain ?? l.url).toLowerCase()}|${l.url}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
       .map((l) => ({
         domain: (l.domain ?? new URL(l.url).hostname).replace(/^www\./, ""),
         url: l.url,
@@ -462,7 +511,7 @@ export async function getSerpAiOverview(
 
     return {
       data: {
-        text: aioItem?.text ?? null,
+        text: aioItem?.text ?? aioItem?.markdown ?? null,
         references,
       },
       cost,

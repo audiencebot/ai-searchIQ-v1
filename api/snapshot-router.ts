@@ -140,6 +140,10 @@ export function scoreSnapshot(results: SnapshotQueryResult[]): number | null {
   return Math.round((100 * cited) / withAio.length);
 }
 
+/** Google-owned domains are not competitors — local AIOs cite Google's own
+ * properties (Maps/GBP). Excluded from the competitor reveal (2026-12-27). */
+const GOOGLE_OWNED = /(^|\.)google\.com$/;
+
 /** Most frequently cited domain across queries, excluding the visitor. */
 export function pickTopCompetitor(
   results: SnapshotQueryResult[],
@@ -149,6 +153,7 @@ export function pickTopCompetitor(
   for (const r of results) {
     for (const d of new Set(r.citedDomains)) {
       if (domainsMatch(d, visitorDomain)) continue;
+      if (GOOGLE_OWNED.test(d.toLowerCase().replace(/^www\./, ""))) continue;
       counts.set(d, (counts.get(d) ?? 0) + 1);
     }
   }
@@ -411,6 +416,7 @@ export const snapshotRouter = createRouter({
       for (const r of lead.resultsJson) {
         for (const d of new Set(r.citedDomains)) {
           if (domainsMatch(d, lead.domain)) continue;
+          if (GOOGLE_OWNED.test(d.toLowerCase().replace(/^www\./, ""))) continue;
           competitorCounts.set(d, (competitorCounts.get(d) ?? 0) + 1);
         }
       }
